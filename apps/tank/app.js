@@ -66,6 +66,7 @@
       fallKills: 0,
       multiHitShots: 0,
       crits: 0,
+      ringScore: 0,
       shotDamage: 0,
       shotHits: 0,
       shotTerrain: 0,
@@ -138,6 +139,9 @@
   var terrMask = new Uint8Array(W * H);
 
   var els = {
+    ringInfo: document.getElementById('ringInfo'),
+    ringMeter: document.getElementById('ringMeter'),
+    ringNote: document.getElementById('ringNote'),
     modeSub: document.getElementById('modeSub'),
     modeDesc: document.getElementById('modeDesc'),
     meterWind: document.getElementById('meterWind'),
@@ -204,6 +208,19 @@
     btnSnipe: document.getElementById('btnSnipe'),
     btnLeader: document.getElementById('btnLeader'),
     btnPvp: document.getElementById('btnPvp'),
+    btnOnline: document.getElementById('btnOnline'),
+    onlineLobby: document.getElementById('onlineLobby'),
+    onlineStatus: document.getElementById('onlineStatus'),
+    onlineSeats: document.getElementById('onlineSeats'),
+    onlineCode: document.getElementById('onlineCode'),
+    onlineRoomList: document.getElementById('onlineRoomList'),
+    btnOnlineMatch: document.getElementById('btnOnlineMatch'),
+    btnOnlineCreate: document.getElementById('btnOnlineCreate'),
+    btnOnlinePrivate: document.getElementById('btnOnlinePrivate'),
+    btnOnlineJoin: document.getElementById('btnOnlineJoin'),
+    btnOnlineRefresh: document.getElementById('btnOnlineRefresh'),
+    btnOnlineStart: document.getElementById('btnOnlineStart'),
+    btnOnlineLeave: document.getElementById('btnOnlineLeave'),
     btnRestart: document.getElementById('btnRestart'),
     btnTutorial: document.getElementById('btnTutorial'),
     btnSubmit: document.getElementById('btnSubmit'),
@@ -247,6 +264,24 @@
     },
     audio: {
       getPreference: function () { return Promise.resolve('enabled'); }
+    },
+    launch: {
+      getParameters: function () { return Promise.resolve({ query: {}, hash: '' }); }
+    },
+    multiplayer: {
+      connect: function () { return Promise.reject(new Error('联机需在一起玩正式运行页使用')); },
+      createRoom: function () { return Promise.reject(new Error('offline')); },
+      joinRoom: function () { return Promise.reject(new Error('offline')); },
+      listRooms: function () { return Promise.resolve({ rooms: [], serverTime: 0 }); },
+      setVisibility: function () { return Promise.reject(new Error('offline')); },
+      getPendingInvite: function () { return Promise.resolve(null); },
+      match: function () { return Promise.reject(new Error('offline')); },
+      cancelMatch: function () { return Promise.resolve({ room: null }); },
+      leaveRoom: function () { return Promise.resolve({ room: null }); },
+      getRoom: function () { return Promise.resolve({ room: null }); },
+      startGame: function () { return Promise.reject(new Error('offline')); },
+      setState: function () { return Promise.reject(new Error('offline')); },
+      send: function () { return Promise.reject(new Error('offline')); }
     }
   };
 
@@ -536,6 +571,30 @@
       gd[pj] += dd; gd[pj + 1] += dd; gd[pj + 2] += dd;
     }
     terrCtx.putImageData(grass, 0, 0);
+    // 保持原有像素掩码，用 source-atop 叠加岩层与碎石纹理。
+    var decor=mulberry32(hashString(pal.top+'-'+style));
+    terrCtx.save();
+    terrCtx.globalCompositeOperation='source-atop';
+    for (var layer=0;layer<7;layer++) {
+      terrCtx.beginPath();
+      for (var xx=0;xx<=W;xx+=5) {
+        var yy=258 + layer*31 + Math.sin(xx*.016+layer*.5)*15 + Math.sin(xx*.004)*22;
+        terrCtx.lineTo(xx,yy);
+      }
+      terrCtx.lineWidth=layer%2?5:14;
+      terrCtx.strokeStyle=layer%2?'#ffdfae1f':'#31173824';
+      terrCtx.stroke();
+    }
+    for (var q=0;q<760;q++) {
+      var sx=Math.floor(decor()*W), sy=Math.floor(180+decor()*290);
+      if (!isSolid(sx,sy-10))continue;
+      var size=1+decor()*5;
+      terrCtx.beginPath();
+      terrCtx.ellipse(sx,sy,size*1.5,size,decor()-.5,0,Math.PI*2);
+      terrCtx.fillStyle=q%3?'#31183235':'#ffe4c630';
+      terrCtx.fill();
+    }
+    terrCtx.restore();
     rebuildMaskFromCanvas();
   }
 
@@ -589,6 +648,16 @@
         if (!t.alive) return;
         if (Math.hypot(t.x - cx, t.y - cy) <= carveR + 28) ejectTankFromTerrain(t);
       });
+    }
+    if (isOnline() && online.recordCarves && state && !online.applying) {
+      if (!state.onlineCarves) state.onlineCarves = [];
+      state.onlineCarves.push([
+        Math.round(cx * 10) / 10,
+        Math.round(cy * 10) / 10,
+        Math.round(radius * 10) / 10,
+        terrainMul != null ? Math.round(terrainMul * 100) / 100 : 1
+      ]);
+      if (state.onlineCarves.length > 80) state.onlineCarves = state.onlineCarves.slice(-80);
     }
   }
 
@@ -655,7 +724,19 @@
   }
 
   // --- 游戏状态 ---
-  var mode = 'campaign'; // campaign|daily|survival|snipe|boss|pvp
+  var mode = 'campaign'; // campaign|daily|survival|snipe|boss|pvp|online
+  var ONLINE_MODE_ID = 'pvp-online-v1';
+  var online = {
+    me: null,
+    room: null,
+    connected: false,
+    busy: false,
+    matching: false,
+    bootKey: '',
+    applying: false,
+    recordCarves: false,
+    lastShotId: ''
+  };
   var selectedClass = 'cannon';
   var selectedChapter = 1;
   var autoSubmit = false;
@@ -951,7 +1032,585 @@
     return out.length ? out : [10];
   }
 
+
+  function isOnline() { return mode === 'online'; }
+  function isOnlineHost() {
+    return !!(online.me && online.room && online.room.host === online.me.playerId);
+  }
+  function myOnlineTank() {
+    if (!state || !online.me) return null;
+    for (var i = 0; i < state.tanks.length; i++) {
+      if (state.tanks[i].playerId === online.me.playerId) return state.tanks[i];
+    }
+    return null;
+  }
+  function isMyOnlineTurn() {
+    if (!isOnline() || !state || state.ended) return false;
+    var cur = activeTank();
+    return !!(cur && online.me && cur.playerId === online.me.playerId && !cur.isAi);
+  }
+  function setOnlineStatus(msg) {
+    if (els.onlineStatus) els.onlineStatus.textContent = msg;
+    if (els.hint && isOnline()) els.hint.textContent = msg;
+  }
+  function showOnlineLobby(show) {
+    if (!els.onlineLobby) return;
+    els.onlineLobby.classList.toggle('hidden', !show);
+    if (els.appRoot) els.appRoot.classList.toggle('online-waiting', !!(show && isOnline()));
+  }
+  function renderOnlineSeats() {
+    if (!els.onlineSeats) return;
+    els.onlineSeats.innerHTML = '';
+    var players = (online.room && online.room.players) || [];
+    for (var i = 0; i < 2; i++) {
+      var seat = document.createElement('div');
+      var p = players[i];
+      seat.className = 'online-seat' + (p ? '' : ' empty');
+      if (p) {
+        var hostTag = (online.room && online.room.host === p.id) ? ' · 房主' : '';
+        var meTag = (online.me && online.me.playerId === p.id) ? '（我）' : '';
+        seat.innerHTML = '<strong></strong><span></span>';
+        seat.querySelector('strong').textContent = (p.name || '社友') + meTag;
+        seat.querySelector('span').textContent = (i === 0 ? '蓝方座位' : '红方座位') + hostTag;
+      } else {
+        seat.textContent = i === 0 ? '等待蓝方…' : '等待红方…';
+      }
+      els.onlineSeats.appendChild(seat);
+    }
+  }
+  function updateOnlineLobbyUi() {
+    var room = online.room;
+    var inRoom = !!room;
+    var waiting = inRoom && room.phase === 'waiting';
+    var playing = inRoom && room.phase === 'playing';
+    if (els.btnOnlineMatch) els.btnOnlineMatch.disabled = !!(online.busy || inRoom || online.matching);
+    if (els.btnOnlineCreate) els.btnOnlineCreate.disabled = !!(online.busy || inRoom);
+    if (els.btnOnlinePrivate) els.btnOnlinePrivate.disabled = !!(online.busy || inRoom);
+    if (els.btnOnlineJoin) els.btnOnlineJoin.disabled = !!(online.busy || inRoom);
+    if (els.btnOnlineRefresh) els.btnOnlineRefresh.disabled = !!online.busy;
+    if (els.btnOnlineLeave) els.btnOnlineLeave.classList.toggle('hidden', !inRoom);
+    if (els.btnOnlineStart) {
+      var canStart = waiting && isOnlineHost() && room.players && room.players.length >= 2;
+      els.btnOnlineStart.classList.toggle('hidden', !canStart);
+      els.btnOnlineStart.disabled = !!online.busy;
+    }
+    renderOnlineSeats();
+    if (playing) {
+      showOnlineLobby(false);
+    } else if (isOnline()) {
+      showOnlineLobby(true);
+    }
+  }
+  function packOnlineTank(t) {
+    return {
+      id: t.id,
+      playerId: t.playerId || '',
+      team: t.team,
+      name: t.name,
+      classKey: t.cls.id,
+      x: Math.round(t.x * 10) / 10,
+      y: Math.round(t.y * 10) / 10,
+      hp: Math.round(t.hp),
+      maxHp: t.maxHp,
+      alive: !!t.alive,
+      facing: t.facing,
+      relAngle: t.relAngle,
+      fuel: Math.round(t.fuel),
+      weaponSlot: t.weaponSlot,
+      wep2Left: t.wep2Left,
+      items: { tp: t.items.tp, heal: t.items.heal, power: t.items.power, double: t.items.double },
+      armedItem: t.armedItem || null
+    };
+  }
+  function onlineSnapshot() {
+    return {
+      v: 1,
+      seed: state.onlineSeed,
+      mapId: state.onlineMapId,
+      weatherId: state.onlineWeatherId,
+      turnIdx: state.turnIdx,
+      wind: state.wind,
+      phase: state.phase,
+      score: state.score,
+      ended: !!state.ended,
+      wonTeam: state.onlineWonTeam == null ? null : state.onlineWonTeam,
+      carves: state.onlineCarves || [],
+      tanks: state.tanks.map(packOnlineTank)
+    };
+  }
+  async function publishOnlineState() {
+    if (!isOnline() || !isOnlineHost() || !online.room || online.applying) return;
+    if (!sdk.multiplayer || typeof sdk.multiplayer.setState !== 'function') return;
+    try {
+      var rev = online.room.stateRevision || 0;
+      var result = await sdk.multiplayer.setState(onlineSnapshot(), rev);
+      if (result && result.room) online.room = result.room;
+    } catch (e) {
+      setOnlineStatus((e && e.message) || '同步对局失败');
+    }
+  }
+  function rebuildTerrainFromOnline(seed, mapId, weatherId, carves) {
+    var rng = mulberry32(seed >>> 0);
+    var dark = document.documentElement.dataset.theme === 'dark';
+    var mapCfg = null;
+    var weather = { id: 'calm', name: '晴朗', windAbs: 3, windMul: 1 };
+    if (LevelDB) {
+      if (mapId && LevelDB.MAPS[mapId]) mapCfg = LevelDB.MAPS[mapId];
+      if (weatherId && LevelDB.WEATHER[weatherId]) weather = LevelDB.WEATHER[weatherId];
+    }
+    generatePixelTerrain(rng, dark, mapCfg ? mapCfg.terrain : 2, mapCfg);
+    online.recordCarves = false;
+    (carves || []).forEach(function (c) {
+      if (!c || c.length < 3) return;
+      carvePixelCrater(c[0], c[1], c[2], c[3] != null ? c[3] : 1);
+    });
+    online.recordCarves = isOnlineHost();
+    return { rng: rng, mapCfg: mapCfg, weather: weather };
+  }
+  function applyOnlineTank(raw, fallbackName, team) {
+    var clsKey = raw.classKey && TANK_CLASSES[raw.classKey] ? raw.classKey : 'cannon';
+    var tank = makeTank(raw.id || ('p' + team), team, raw.name || fallbackName, raw.x, clsKey, false, 1);
+    tank.playerId = raw.playerId || '';
+    tank.x = raw.x;
+    tank.y = raw.y;
+    tank.hp = raw.hp;
+    tank.maxHp = raw.maxHp;
+    tank.alive = !!raw.alive;
+    tank.facing = raw.facing;
+    tank.relAngle = raw.relAngle;
+    tank.fuel = raw.fuel;
+    tank.weaponSlot = raw.weaponSlot || 1;
+    tank.wep2Left = raw.wep2Left;
+    tank.items = raw.items || tank.items;
+    tank.armedItem = raw.armedItem || null;
+    tank.slope = measureSlope(tank.x, tank.y);
+    return tank;
+  }
+  function bootOnlineBattle(snap, force) {
+    if (!snap || !snap.seed) return;
+    var key = String(snap.seed) + ':' + (online.room && online.room.epoch || '');
+    if (!force && online.bootKey === key && state && state.onlineSeed === snap.seed && !snap.ended) {
+      // 增量同步
+      online.applying = true;
+      online.recordCarves = false;
+      var built = rebuildTerrainFromOnline(snap.seed, snap.mapId, snap.weatherId, snap.carves || []);
+      state.rng = built.rng;
+      state.weather = built.weather;
+      state.windMul = (built.weather && built.weather.windMul) || 1;
+      state.mapName = built.mapCfg ? built.mapCfg.name : '联机地形';
+      state.onlineCarves = (snap.carves || []).slice();
+      state.turnIdx = snap.turnIdx || 0;
+      state.wind = snap.wind || 0;
+      state.phase = snap.phase || 'aim';
+      state.score = snap.score || 0;
+      state.ended = !!snap.ended;
+      state.onlineWonTeam = snap.wonTeam;
+      state.tanks = (snap.tanks || []).map(function (raw, idx) {
+        return applyOnlineTank(raw, idx === 0 ? '蓝方' : '红方', raw.team != null ? raw.team : idx);
+      });
+      state.projectiles = [];
+      state.pendingShots = [];
+      state.explosions = [];
+      state.fires = [];
+      online.recordCarves = isOnlineHost();
+      online.applying = false;
+      showOnlineLobby(false);
+      updateHud();
+      if (snap.ended) finishOnlineFromSnap(snap);
+      else {
+        var cur = activeTank();
+        if (cur && !cur.isAi && isMyOnlineTurn()) {
+          els.hint.textContent = '轮到你了 · ' + playerAimHint();
+        } else if (cur) {
+          els.hint.textContent = '等待 ' + (cur.name || '对方') + ' 操作…';
+        }
+      }
+      return;
+    }
+    online.applying = true;
+    online.bootKey = key;
+    var meta = rebuildTerrainFromOnline(snap.seed, snap.mapId, snap.weatherId, snap.carves || []);
+    state = {
+      level: 1,
+      levelCfg: null,
+      levelId: 'online-' + snap.seed,
+      levelName: '社友对战',
+      maxTurns: 24,
+      weather: meta.weather,
+      mapName: meta.mapCfg ? meta.mapCfg.name : '联机地形',
+      windMul: (meta.weather && meta.weather.windMul) || 1,
+      rng: meta.rng,
+      clouds: [],
+      tanks: [],
+      turnIdx: snap.turnIdx || 0,
+      wind: snap.wind || 0,
+      phase: snap.phase || 'aim',
+      aiTimer: 0,
+      pendingShots: [],
+      projectiles: [],
+      fires: [],
+      particles: [],
+      explosions: [],
+      floats: [],
+      shake: 0,
+      score: snap.score || 0,
+      stars: 0,
+      turnsUsed: 0,
+      ended: !!snap.ended,
+      won: false,
+      submitted: false,
+      aiCursor: 0,
+      stats: emptyBattleStats(),
+      lastShotSummary: '',
+      bossTankId: null,
+      wave: 1,
+      runBuffs: emptyRunBuffs(),
+      targets: [],
+      shotsLeft: 99,
+      snipeHits: 0,
+      erupt: false,
+      onlineSeed: snap.seed,
+      onlineMapId: snap.mapId,
+      onlineWeatherId: snap.weatherId,
+      onlineCarves: (snap.carves || []).slice(),
+      onlineWonTeam: snap.wonTeam
+    };
+    for (var i = 0; i < 6; i++) {
+      state.clouds.push({ x: meta.rng() * W, y: 30 + meta.rng() * 90, w: 54 + meta.rng() * 54 });
+    }
+    state.tanks = (snap.tanks || []).map(function (raw, idx) {
+      return applyOnlineTank(raw, idx === 0 ? '蓝方' : '红方', raw.team != null ? raw.team : idx);
+    });
+    online.recordCarves = isOnlineHost();
+    online.applying = false;
+    isCharging = false;
+    chargePower = 0;
+    setChargeUi(false);
+    els.modalOverlay.classList.add('hidden');
+    showOnlineLobby(false);
+    updateHud();
+    refreshWepStats();
+    if (snap.ended) finishOnlineFromSnap(snap);
+    else {
+      els.hint.textContent = isMyOnlineTurn() ? ('轮到你了 · ' + playerAimHint()) : '对局开始，等待双方轮流抛出';
+      syncAimTip();
+    }
+  }
+  function finishOnlineFromSnap(snap) {
+    if (!state) return;
+    state.ended = true;
+    state.phase = 'over';
+    var wonTeam = snap.wonTeam;
+    var myTank = myOnlineTank();
+    var iWon = myTank && wonTeam === myTank.team;
+    state.won = !!iWon;
+    setChargeUi(false);
+    sfxWin();
+    els.modalKicker.textContent = '社友对战';
+    els.modalTitle.textContent = wonTeam == null ? '平局' : (iWon ? '你赢了！' : '再接再厉');
+    if (els.modalStars) els.modalStars.textContent = '';
+    var names = state.tanks.map(function (t) { return t.name; }).join(' vs ');
+    els.modalSummary.textContent = names + ' · 回大厅可再匹配或约战';
+    els.btnModalPrimary.textContent = '回大厅';
+    els.btnSubmit.disabled = true;
+    els.btnModalSubmit.disabled = true;
+    els.modalOverlay.classList.remove('hidden');
+    updateHud();
+  }
+  function hostBuildInitialSnap(seed) {
+    var mapIds = LevelDB ? Object.keys(LevelDB.MAPS) : ['hills'];
+    var weatherIds = LevelDB ? Object.keys(LevelDB.WEATHER).filter(function (w) { return w !== 'toxic'; }) : ['calm'];
+    var mapId = mapIds[seed % mapIds.length];
+    var weatherId = weatherIds[(seed >>> 5) % weatherIds.length];
+    var players = (online.room.players || []).slice(0, 2);
+    var built = rebuildTerrainFromOnline(seed, mapId, weatherId, []);
+    var tanks = [];
+    players.forEach(function (p, idx) {
+      var cls = idx === 0 ? selectedClass : (CLASS_KEYS[(CLASS_KEYS.indexOf(selectedClass) + 1) % CLASS_KEYS.length]);
+      // 客人自选：若 state 里已有偏好则用不到；先按座位给默认，客人加入后可在开局前改——MVP 双方各自用本地 selectedClass 写入 host 时：
+      if (online.me && p.id === online.me.playerId) cls = selectedClass;
+      var x = idx === 0 ? (115 + built.rng() * 75) : (W - 115 - built.rng() * 75);
+      var tank = makeTank(idx === 0 ? 'p1' : 'p2', idx, (idx === 0 ? '蓝·' : '红·') + (p.name || '社友'), x, cls, false, 1);
+      tank.playerId = p.id;
+      placeTankOnGround(tank, pickStandX(built.rng, idx === 0 ? 72 : W - 220, idx === 0 ? 220 : W - 72));
+      tanks.push(tank);
+    });
+    state = {
+      level: 1, levelCfg: null, levelId: 'online-' + seed, levelName: '社友对战', maxTurns: 24,
+      weather: built.weather, mapName: built.mapCfg ? built.mapCfg.name : '联机地形',
+      windMul: (built.weather && built.weather.windMul) || 1, rng: built.rng, clouds: [],
+      tanks: tanks, turnIdx: 0, wind: 0, phase: 'aim', aiTimer: 0, pendingShots: [], projectiles: [],
+      fires: [], particles: [], explosions: [], floats: [], shake: 0, score: 0, stars: 0, turnsUsed: 0,
+      ended: false, won: false, submitted: false, aiCursor: 0, stats: emptyBattleStats(), lastShotSummary: '',
+      bossTankId: null, wave: 1, runBuffs: emptyRunBuffs(), targets: [], shotsLeft: 99, snipeHits: 0, erupt: false,
+      onlineSeed: seed, onlineMapId: mapId, onlineWeatherId: weatherId, onlineCarves: [], onlineWonTeam: null
+    };
+    for (var i = 0; i < 6; i++) state.clouds.push({ x: built.rng() * W, y: 30 + built.rng() * 90, w: 54 + built.rng() * 54 });
+    rollWind();
+    online.recordCarves = true;
+    online.bootKey = String(seed) + ':' + (online.room && online.room.epoch || '');
+    return onlineSnapshot();
+  }
+  async function ensureOnlineConnected() {
+    if (online.connected && online.me) return online.me;
+    if (!sdk.multiplayer || typeof sdk.multiplayer.connect !== 'function') {
+      throw new Error('当前环境不支持联机');
+    }
+    online.me = await sdk.multiplayer.connect();
+    online.connected = true;
+    online.room = online.me.room || null;
+    return online.me;
+  }
+  async function onlineCreate(visibility) {
+    online.busy = true;
+    updateOnlineLobbyUi();
+    try {
+      await ensureOnlineConnected();
+      var title = visibility === 'public' ? '抛物线约战，缺一人' : undefined;
+      var result = await sdk.multiplayer.createRoom({
+        profile: 'casual',
+        mode: ONLINE_MODE_ID,
+        maxPlayers: 2,
+        visibility: visibility,
+        title: title
+      });
+      online.room = result.room;
+      setOnlineStatus(visibility === 'public' ? ('公开房 ' + online.room.code + ' · 等待社友') : ('私密房 ' + online.room.code + ' · 把房间码发给社友'));
+      updateOnlineLobbyUi();
+      refreshOnlineRooms();
+    } catch (e) {
+      setOnlineStatus((e && e.message) || '创建房间失败');
+    } finally {
+      online.busy = false;
+      updateOnlineLobbyUi();
+    }
+  }
+  async function onlineMatch() {
+    online.busy = true;
+    online.matching = true;
+    updateOnlineLobbyUi();
+    setOnlineStatus('正在匹配社友…');
+    try {
+      await ensureOnlineConnected();
+      var result = await sdk.multiplayer.match({ profile: 'casual', mode: ONLINE_MODE_ID, maxPlayers: 2 });
+      online.room = result.room;
+      setOnlineStatus(online.room ? ('已入房 ' + online.room.code + ' · ' + online.room.phase) : '匹配中，请稍候');
+    } catch (e) {
+      setOnlineStatus((e && e.message) || '匹配失败');
+    } finally {
+      online.matching = false;
+      online.busy = false;
+      updateOnlineLobbyUi();
+    }
+  }
+  async function onlineJoin(code) {
+    code = String(code || '').trim().toUpperCase();
+    if (!code) {
+      setOnlineStatus('请输入房间码');
+      return;
+    }
+    online.busy = true;
+    updateOnlineLobbyUi();
+    try {
+      await ensureOnlineConnected();
+      var result = await sdk.multiplayer.joinRoom(code);
+      online.room = result.room;
+      setOnlineStatus('已加入 ' + online.room.code);
+      updateOnlineLobbyUi();
+      if (online.room.phase === 'playing' && online.room.state) bootOnlineBattle(online.room.state, true);
+    } catch (e) {
+      setOnlineStatus((e && e.message) || '加入失败');
+    } finally {
+      online.busy = false;
+      updateOnlineLobbyUi();
+    }
+  }
+  async function onlineLeave() {
+    online.busy = true;
+    updateOnlineLobbyUi();
+    try {
+      if (online.matching && sdk.multiplayer.cancelMatch) await sdk.multiplayer.cancelMatch();
+      if (sdk.multiplayer.leaveRoom) await sdk.multiplayer.leaveRoom();
+    } catch (_) {}
+    online.room = null;
+    online.bootKey = '';
+    online.matching = false;
+    online.recordCarves = false;
+    online.busy = false;
+    if (isOnline()) setOnlineStatus('已退出房间，可重新匹配或约战');
+    updateOnlineLobbyUi();
+  }
+  async function onlineStart() {
+    if (!isOnlineHost()) return;
+    online.busy = true;
+    updateOnlineLobbyUi();
+    try {
+      var seed = (Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0;
+      // 先 startGame 再写入权威状态
+      var started = await sdk.multiplayer.startGame();
+      online.room = started.room || online.room;
+      var snap = hostBuildInitialSnap(seed);
+      var published = await sdk.multiplayer.setState(snap, online.room.stateRevision || 0);
+      if (published && published.room) online.room = published.room;
+      bootOnlineBattle(snap, true);
+      setOnlineStatus('对局开始');
+    } catch (e) {
+      setOnlineStatus((e && e.message) || '开始失败');
+    } finally {
+      online.busy = false;
+      updateOnlineLobbyUi();
+    }
+  }
+  async function refreshOnlineRooms() {
+    if (!els.onlineRoomList) return;
+    try {
+      await ensureOnlineConnected();
+      var listed = await sdk.multiplayer.listRooms({ profile: 'casual', mode: ONLINE_MODE_ID });
+      els.onlineRoomList.innerHTML = '';
+      (listed.rooms || []).slice(0, 8).forEach(function (r) {
+        var li = document.createElement('li');
+        var meta = document.createElement('span');
+        meta.textContent = (r.title || '公开房') + ' · ' + r.playerCount + '/' + r.maxPlayers + ' · ' + (r.hostName || '');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '加入';
+        btn.addEventListener('click', function () { onlineJoin(r.code); });
+        li.appendChild(meta);
+        li.appendChild(btn);
+        els.onlineRoomList.appendChild(li);
+      });
+      if (!(listed.rooms || []).length) {
+        var empty = document.createElement('li');
+        empty.textContent = '暂无公开等待房';
+        els.onlineRoomList.appendChild(empty);
+      }
+    } catch (e) {
+      els.onlineRoomList.innerHTML = '';
+      var err = document.createElement('li');
+      err.textContent = (e && e.message) || '无法读取公开房';
+      els.onlineRoomList.appendChild(err);
+    }
+  }
+  function onOnlineRoomChange(result) {
+    online.room = result && result.room ? result.room : null;
+    updateOnlineLobbyUi();
+    if (!isOnline()) return;
+    if (!online.room) {
+      online.bootKey = '';
+      setOnlineStatus('房间已结束，可重新匹配');
+      showOnlineLobby(true);
+      return;
+    }
+    if (online.room.phase === 'waiting') {
+      setOnlineStatus('房间 ' + online.room.code + ' · 人数 ' + online.room.players.length + '/2');
+      showOnlineLobby(true);
+      return;
+    }
+    if (online.room.phase === 'playing' && online.room.state) {
+      bootOnlineBattle(online.room.state, false);
+    }
+  }
+  async function handleOnlineShotMessage(event) {
+    if (!isOnline() || !isOnlineHost() || !online.room) return;
+    if (!event || event.type !== 'shot') return;
+    if (state.phase !== 'aim' || state.ended) return;
+    var cur = activeTank();
+    if (!cur || cur.playerId !== event.playerId) return;
+    var data = event.data || {};
+    if (data.requestId && data.requestId === online.lastShotId) return;
+    online.lastShotId = data.requestId || '';
+    if (Number.isFinite(data.x)) cur.x = Math.max(18, Math.min(W - 18, data.x));
+    if (Number.isFinite(data.relAngle)) cur.relAngle = Math.max(cur.cls.minRelAng, Math.min(cur.cls.maxRelAng, data.relAngle));
+    if (data.facing === 1 || data.facing === -1) cur.facing = data.facing;
+    if (data.weaponSlot === 1 || data.weaponSlot === 2) cur.weaponSlot = data.weaponSlot;
+    cur.armedItem = data.armedItem || null;
+    cur.slope = measureSlope(cur.x, cur.y);
+    var power = Math.max(15, Math.min(100, Number(data.power) || 50));
+    online.applyingRemote = true;
+    try { fireTank(cur, power); }
+    finally { online.applyingRemote = false; }
+  }
+  async function sendOnlineShot(tank, powerPct) {
+    var payload = {
+      requestId: 's' + Date.now().toString(36) + Math.floor(Math.random() * 1e4),
+      x: Math.round(tank.x * 10) / 10,
+      relAngle: tank.relAngle,
+      facing: tank.facing,
+      weaponSlot: tank.weaponSlot,
+      armedItem: tank.armedItem || null,
+      power: Math.round(powerPct)
+    };
+    await sdk.multiplayer.send('shot', payload);
+    setOnlineStatus('已送出操作，等待同步…');
+  }
+  function bindOnlineUi() {
+    if (els.btnOnlineMatch) els.btnOnlineMatch.addEventListener('click', function () { onlineMatch(); });
+    if (els.btnOnlineCreate) els.btnOnlineCreate.addEventListener('click', function () { onlineCreate('public'); });
+    if (els.btnOnlinePrivate) els.btnOnlinePrivate.addEventListener('click', function () { onlineCreate('private'); });
+    if (els.btnOnlineJoin) els.btnOnlineJoin.addEventListener('click', function () {
+      onlineJoin(els.onlineCode && els.onlineCode.value);
+    });
+    if (els.onlineCode) els.onlineCode.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') onlineJoin(els.onlineCode.value);
+    });
+    if (els.btnOnlineRefresh) els.btnOnlineRefresh.addEventListener('click', function () { refreshOnlineRooms(); });
+    if (els.btnOnlineStart) els.btnOnlineStart.addEventListener('click', function () { onlineStart(); });
+    if (els.btnOnlineLeave) els.btnOnlineLeave.addEventListener('click', function () { onlineLeave(); });
+  }
+  async function setupOnlineChannel() {
+    bindOnlineUi();
+    if (!hasSdk || !sdk.multiplayer) return;
+    sdk.on('multiplayer.roomchange', onOnlineRoomChange);
+    sdk.on('multiplayer.message', function (event) {
+      Promise.resolve().then(function () { return handleOnlineShotMessage(event); }).catch(function (e) {
+        setOnlineStatus((e && e.message) || '处理操作失败');
+      });
+    });
+    sdk.on('multiplayer.connectionchange', function (event) {
+      if (!isOnline()) return;
+      if (event.status === 'reconnecting') setOnlineStatus('正在重连…');
+      if (event.status === 'connected') setOnlineStatus('联机已恢复');
+      if (event.status === 'disconnected') setOnlineStatus('联机断开');
+    });
+    sdk.on('multiplayer.error', function (e) {
+      if (isOnline()) setOnlineStatus((e && e.message) || '联机错误');
+    });
+  }
+  async function enterOnlineMode() {
+    showOnlineLobby(true);
+    setOnlineStatus('正在连接联机通道…');
+    updateOnlineLobbyUi();
+    try {
+      await ensureOnlineConnected();
+      if (!isOnline()) return;
+      setOnlineStatus('已连接 · 可匹配、建房或输入房间码');
+      updateOnlineLobbyUi();
+      refreshOnlineRooms();
+      var invite = null;
+      try { invite = await sdk.multiplayer.getPendingInvite(); } catch (_) {}
+      var params = null;
+      try { params = await sdk.launch.getParameters(); } catch (_) {}
+      var roomCode = (invite && invite.roomCode) || (params && params.query && (params.query.room || [])[0]);
+      if (roomCode && isOnline()) await onlineJoin(roomCode);
+    } catch (e) {
+      setOnlineStatus((e && e.message) || '联机不可用（需登录并在正式运行页）');
+      updateOnlineLobbyUi();
+    }
+  }
+
   function initGame() {
+    if (mode === 'online') {
+      if (online.room && online.room.phase === 'playing' && state && state.onlineSeed) {
+        updateHud();
+        return;
+      }
+      els.modalOverlay.classList.add('hidden');
+      showOnlineLobby(true);
+      updateOnlineLobbyUi();
+      updateHud();
+      return;
+    }
+    showOnlineLobby(false);
     var lv = mode === 'daily' ? 3 : (mode === 'pvp' || mode === 'survival' || mode === 'snipe' ? 1 : progress.level);
     var lvCfg = mode === 'campaign' ? chapterLevel(lv) : null;
     if (mode === 'boss') {
@@ -1115,6 +1774,7 @@
     }
 
     rollWind();
+    if (!isOnline()) planRings();
     isCharging = false;
     chargePower = 0;
     chargeWillCancel = false;
@@ -1149,6 +1809,104 @@
     els.aimTip.textContent = touchAimOnly
       ? '先拖图调角，再按住抛出蓄力'
       : '主操作：拖地图虚线 → 松手抛出';
+  }
+
+  // 单人局的金环串在一条参考弧线上。只读取地形，不消耗关卡随机序列。
+  function planRings() {
+    state.rings = [];
+    state.ringPasses = 0;
+    state.ringReward = 0;
+    if (mode === 'online' || mode === 'pvp' || mode === 'snipe') return;
+    var player = state.tanks[0];
+    var foes = state.tanks.filter(function (t) { return t.team === 1 && t.alive; });
+    if (!player || !foes.length) return;
+    var foe = foes[state.turnsUsed % foes.length];
+    var dx = foe.x - player.x;
+    if (Math.abs(dx) < 165) return;
+    var height = Math.min(160, Math.abs(dx) * .236);
+    var fractions = Math.abs(dx) < 280 ? [.5] : [.3,.68];
+    fractions.forEach(function (p) {
+      var x = player.x + dx * p;
+      var y = player.y - 12 + (foe.y - player.y) * p - 4 * height * p * (1 - p);
+      state.rings.push({x:x, y:Math.max(38, Math.min(y, findTopSurface(x)-39)), r:29, lit:false});
+    });
+  }
+
+  function passRing(pr) {
+    if (isOnline() || mode === 'pvp' || !state.rings || !state.rings.length || pr.ownerTeam !== 0 || pr.special === 'tp') return;
+    if (!pr.passed) pr.passed = [];
+    state.rings.forEach(function (ring,i) {
+      if (pr.passed[i] || Math.hypot(pr.x-ring.x, pr.y-ring.y) > ring.r) return;
+      pr.passed[i] = true;
+      pr.ringCount = (pr.ringCount || 0) + 1;
+      pr.color = '#ffb933';
+      if (ring.lit) return;
+      ring.lit = true;
+      state.ringPasses++;
+      tone(670 + i * 180,.14,'sine',.055,1040+i*180);
+      spawnFloat(ring.x,ring.y-32,'穿环 +15%','#ffe581');
+      for (var j=0;j<12;j++) {
+        var a = Math.PI*j/6;
+        state.particles.push({x:ring.x,y:ring.y,vx:Math.cos(a)*110,vy:Math.sin(a)*110-30,r:2.8,color:'#ffe269',life:.48});
+      }
+      renderRingHud();
+    });
+  }
+
+  // 预瞄与实际飞行使用同样的角色保护时间和练习靶命中规则。
+  function hitsActorOrTarget(x, y, vx, vy, age, ownerId) {
+    for (var i = 0; i < state.tanks.length; i++) {
+      var actor = state.tanks[i];
+      if (!actor.alive || (age < .14 && actor.id === ownerId)) continue;
+      if (Math.hypot(x - actor.x, y - (actor.y - 10)) <= 16) return true;
+    }
+    if (mode === 'snipe' && state.targets) {
+      for (var t = 0; t < state.targets.length; t++) {
+        var target = state.targets[t];
+        if (target.hit) continue;
+        var dx = x - target.x, dy = y - target.y;
+        var distance = Math.hypot(dx, dy);
+        if (distance <= target.rOuter && (dx * vx + dy * vy >= 0 || distance <= target.rInner)) return true;
+      }
+    }
+    return false;
+  }
+
+  function renderRingHud() {
+    var active = !!(state.rings && state.rings.length) && mode !== 'online' && mode !== 'pvp';
+    els.ringInfo.classList.toggle('hidden', !active);
+    if(!active)return;
+    els.ringMeter.textContent = '穿环 ' + state.ringPasses + ' / ' + state.rings.length;
+    els.ringNote.textContent = state.ringReward ? '落点连环  +' + state.ringReward + ' 分' : '每过一环力度 +15% · 落到对手身边再加分';
+  }
+
+  function drawRings(g,now) {
+    if (!state.rings || mode === 'online' || mode === 'pvp') return;
+    state.rings.forEach(function (ring,i) {
+      g.save();
+      g.translate(ring.x,ring.y);
+      g.globalAlpha=ring.lit ? .43 : 1;
+      var r=ring.r;
+      g.beginPath(); g.arc(0,0,r,0,Math.PI*2);
+      g.fillStyle=ring.lit?'#46ffd042':'#ffe99129';g.fill();
+      g.lineWidth=7;g.strokeStyle=ring.lit?'#108b72':'#b56828';g.stroke();
+      var gold=g.createLinearGradient(0,-r,0,r);
+      gold.addColorStop(0,'#fffadd');gold.addColorStop(.45,'#ffe379');gold.addColorStop(1,'#ffb623');
+      g.lineWidth=4;g.strokeStyle=ring.lit?'#91ffcb':gold;g.stroke();
+      g.rotate(now*.001+i*1.4);
+      g.strokeStyle='#fffbe3';g.lineWidth=2;
+      for(var n=0;n<3;n++){
+        g.rotate(Math.PI*2/3);g.beginPath();g.arc(0,0,r+6,-.24,.22);g.stroke();
+      }
+      g.translate(0,-r);
+      g.fillStyle='#fffbe4';g.beginPath();
+      for(var k=0;k<8;k++){
+        var a=k*Math.PI/4, rad=k%2===0?9:2.8;
+        g.lineTo(Math.cos(a)*rad,Math.sin(a)*rad);
+      }
+      g.fill();
+      g.restore();
+    });
   }
 
   function placeSnipeTargets(rng) {
@@ -1280,6 +2038,7 @@
     state.pendingShots = [];
     state.projectiles = [];
     rollWind();
+    planRings();
   }
 
   function showSurvivalPick() {
@@ -1587,7 +2346,7 @@
     tickEruptions();
     if (checkBattleOutcome()) return;
 
-    if (mode === 'pvp') {
+    if (mode === 'pvp' || mode === 'online') {
       var n = state.tanks.length;
       for (var s = 1; s <= n; s++) {
         var idx = (state.turnIdx + s) % n;
@@ -1630,7 +2389,7 @@
     isCharging = false;
     chargePower = 0;
 
-    if (cur.isAi) {
+    if (cur.isAi && !isOnline()) {
       state.phase = 'ai_think';
       state.aiTimer = 0.8;
       var aiLabel = ({
@@ -1640,8 +2399,16 @@
     } else {
       state.phase = 'aim';
       state.turnsUsed += 1;
+      if (!isOnline()) planRings();
       var prev = state.lastShotSummary ? ('上发：' + state.lastShotSummary + ' · ') : '';
-      els.hint.textContent = prev + cur.name + ' 回合 · ' + playerAimHint();
+      if (isOnline()) {
+        els.hint.textContent = isMyOnlineTurn()
+          ? (prev + '轮到你了 · ' + playerAimHint())
+          : (prev + '等待 ' + (cur.name || '对方') + '…');
+        if (isOnlineHost()) Promise.resolve().then(publishOnlineState);
+      } else {
+        els.hint.textContent = prev + cur.name + ' 回合 · ' + playerAimHint();
+      }
     }
     updateHud();
   }
@@ -1652,6 +2419,18 @@
     state.phase = 'over';
     setChargeUi(false);
     if (els.pickOverlay) els.pickOverlay.classList.add('hidden');
+
+    if (mode === 'online') {
+      var alive0 = state.tanks.filter(function (t) { return t.alive && t.team === 0; });
+      var alive1 = state.tanks.filter(function (t) { return t.alive && t.team === 1; });
+      state.onlineWonTeam = alive0.length && !alive1.length ? 0 : (!alive0.length && alive1.length ? 1 : null);
+      if (isOnlineHost()) Promise.resolve().then(publishOnlineState);
+      finishOnlineFromSnap({
+        wonTeam: state.onlineWonTeam,
+        tanks: state.tanks
+      });
+      return;
+    }
 
     if (mode === 'survival') {
       var survScore = encodeSurvivalScore(state.wave, state.score);
@@ -1666,7 +2445,7 @@
       if (els.modalStars) els.modalStars.textContent = '';
       els.modalSummary.textContent =
         '本局 ' + state.score + ' · 波次 ' + state.wave +
-        ' · 力度 ' + stS.damageDealt + ' · 加分 ' + (stS.crits || 0) +
+        ' · 穿环加分 ' + stS.ringScore + ' · 力度 ' + stS.damageDealt + ' · 加分 ' + (stS.crits || 0) +
         ' · 多目标 ' + (stS.multiHitShots || 0) +
         ' · 坠落出局 ' + (stS.fallKills || 0) +
         ' · 历史最佳 ' + formatSurvivalScore(progress.bestSurvival || 0);
@@ -1759,7 +2538,7 @@
         starLine + '本局 ' + state.score + ' · 回合 ' + state.turnsUsed + '/' + (state.maxTurns || '—') +
         (mode === 'campaign' ? (' · 累计 ' + (progress.campaignRunScore || 0)) : '') +
         (mode === 'boss' ? (' · 章末榜最佳 ' + (progress.bestBoss || 0)) : '') +
-        ' · 造成影响 ' + st.damageDealt + ' / 承受 ' + st.damageTaken +
+        ' · 穿环加分 ' + st.ringScore + ' · 造成影响 ' + st.damageDealt + ' / 承受 ' + st.damageTaken +
         ' · 挖地 ' + st.terrainCarved + ' · 出局 ' + st.kills +
         (st.crits ? (' · 加分 ' + st.crits) : '') +
         (st.fallKills ? (' · 坠落出局 ' + st.fallKills) : '') +
@@ -1922,6 +2701,15 @@
   function fireTank(tank, powerPct) {
     if (state.phase === 'pick' || state.ended) return;
     if (state.phase !== 'aim' && state.phase !== 'ai_think') return;
+    if (isOnline() && !online.applyingRemote) {
+      if (!online.me || tank.playerId !== online.me.playerId || !isMyOnlineTurn()) return;
+      if (!isOnlineHost()) {
+        Promise.resolve().then(function () { return sendOnlineShot(tank, powerPct); }).catch(function (e) {
+          setOnlineStatus((e && e.message) || '送出操作失败');
+        });
+        return;
+      }
+    }
     if (mode === 'snipe' && !tank.isAi) {
       if (state.shotsLeft <= 0) return;
       state.shotsLeft -= 1;
@@ -2169,6 +2957,7 @@
       return;
     }
 
+    if (pr.ringCount) pr.dmg = Math.round(pr.dmg * (1 + pr.ringCount * .15));
     carvePixelCrater(x, y, pr.radius, pr.terrain || 1);
     sfxExplode(pr.radius >= 45);
     state.shake = Math.min(13, pr.radius * 0.22);
@@ -2223,6 +3012,16 @@
       );
       if (state.stats) {
         if (pr.ownerTeam === 0 && t.team === 1) {
+          // 连抛或三连只按本轮最佳穿环数结一次额外分。
+          var bonus = (pr.ringCount || 0) * 40;
+          if (bonus > state.ringReward) {
+            var extra = bonus - state.ringReward;
+            state.ringReward = bonus;
+            state.stats.ringScore += extra;
+            state.score += extra;
+            spawnFloat(x,y-78,'落点连环 +'+extra,'#ffe898');
+            renderRingHud();
+          }
           state.stats.damageDealt += dmg;
           state.stats.shotDamage += dmg;
           state.stats.shotHits += 1;
@@ -2341,7 +3140,7 @@
 
     // 玩家操控
     var cur = activeTank();
-    if (state.phase === 'aim' && cur && !cur.isAi && !state.ended) {
+    if (state.phase === 'aim' && cur && !cur.isAi && !state.ended && (!isOnline() || isMyOnlineTurn())) {
       var moveDir = 0;
       if (keys['ArrowLeft'] || keys['KeyA'] || activeHolds.left != null) moveDir -= 1;
       if (keys['ArrowRight'] || keys['KeyD'] || activeHolds.right != null) moveDir += 1;
@@ -2452,37 +3251,9 @@
           break;
         }
 
-        // 碰上角色
-        for (var k = 0; k < state.tanks.length; k++) {
-          var tk = state.tanks[k];
-          if (!tk.alive) continue;
-          if (pr.age < 0.14 && tk.id === pr.ownerId) continue;
-          if (Math.hypot(pr.x - tk.x, pr.y - (tk.y - 10)) <= 16) {
-            onShellImpact(pr, pr.x, pr.y);
-            state.projectiles.splice(i, 1);
-            impacted = true;
-            break;
-          }
-        }
-        if (impacted) break;
+        passRing(pr);
 
-        // 落点练习：空中圆环
-        if (mode === 'snipe' && state.targets) {
-          for (var ti = 0; ti < state.targets.length; ti++) {
-            var tgHit = state.targets[ti];
-            if (tgHit.hit) continue;
-            if (Math.hypot(pr.x - tgHit.x, pr.y - tgHit.y) <= tgHit.rOuter) {
-              onShellImpact(pr, pr.x, pr.y);
-              state.projectiles.splice(i, 1);
-              impacted = true;
-              break;
-            }
-          }
-        }
-        if (impacted) break;
-
-        // 碰上 2D 像素地形
-        if (isSolid(pr.x, pr.y)) {
+        if (hitsActorOrTarget(pr.x, pr.y, pr.vx, pr.vy, pr.age, pr.ownerId) || isSolid(pr.x, pr.y)) {
           onShellImpact(pr, pr.x, pr.y);
           state.projectiles.splice(i, 1);
           impacted = true;
@@ -2602,9 +3373,63 @@
       pts.forEach(function (p, i) { if (i) g.lineTo(p[0], p[1] - 1); else g.moveTo(p[0], p[1] - 1); });
       g.stroke();
     }
-    hillBand(hc[0], 200, 30, 0.6, 0.008);
-    hillBand(hc[1], 244, 24, 1.8, 0.012);
-    hillBand(hc[2], 278, 16, 3.1, 0.017);
+    // 从远到近绘制山脊、雪盖、树林和村落。地形碰撞只取前景画布。
+    var landscape=mulberry32(hashString('vista-'+pal));
+    function poly(points,color){
+      g.beginPath();
+      points.forEach(function(pt,i){if(i)g.lineTo(pt[0],pt[1]);else g.moveTo(pt[0],pt[1]);});
+      g.closePath();g.fillStyle=color;g.fill();
+    }
+    function pine(x,y,h,body,light){
+      g.fillStyle=body;g.fillRect(x-h*.04,y-h*.68,h*.08,h*.7);
+      for(var n=0;n<3;n++){
+        var y0=y-h*(.08+n*.23),w=h*(.25-n*.04);
+        poly([[x-w,y0],[x,y0-h*.44],[x+w,y0]],body);
+        poly([[x-w,y0],[x,y0-h*.44],[x+.08*w,y0-h*.06]],light);
+      }
+    }
+    var peaks=[[2,142,184],[131,102,198],[258,157,145],[400,86,201],[550,148,139],[794,122,185]];
+    peaks.forEach(function(peak){
+      var x=peak[0],y=peak[1],w=peak[2];
+      var cliff=dark?'#476385':(pal==='desert'||pal==='lava'?'#d39375':'#71a8c7');
+      var ridge=[[x-w,285],[x-w*.58,y+80],[x-w*.46,y+75],[x-w*.36,y+42],[x-w*.27,y+49],[x,y],
+        [x+w*.22,y+38],[x+w*.28,y+32],[x+w*.62,y+88],[x+w,289]];
+      poly(ridge,cliff);
+      poly([[x,y],[x+w*.22,y+38],[x+w*.28,y+32],[x+w*.62,y+88],[x+w,289],
+        [x+w*.3,289],[x-w*.01,y+75],[x+w*.055,y+56]], shade(cliff,-.19));
+      if(pal!=='desert' && pal!=='lava') {
+        poly([[x-w*.27,y+49],[x,y],[x+w*.22,y+38],[x+w*.07,y+28],[x+w*.035,y+42],
+          [x-w*.035,y+26],[x-w*.11,y+40],[x-w*.12,y+31]],dark?'#899cb4':'#f5fcff');
+      }
+    });
+    var haze=g.createLinearGradient(0,96,0,242);
+    haze.addColorStop(0,'rgba(255,255,255,0)');haze.addColorStop(1,dark?'#567a99a0':'#ffe8d1aa');
+    g.fillStyle=haze;g.fillRect(0,96,W,154);
+    hillBand(hc[0],214,22,.6,.008);
+    hillBand(hc[1],245,25,1.8,.012);
+    function ridgeY(x){
+      return 261+Math.sin(x*.017+3.1)*17+Math.sin(x*.017*2.3+3.1*1.7)*5.95;
+    }
+    for(var px=-7;px<W+10;px+=4+landscape()*9){
+      var base=ridgeY(px);
+      var pineColor=shade(hc[2],-.1),pineSun=shade(hc[2],.1);
+      if(pal==='desert' || pal==='lava') {
+        var h=landscape()*28;
+        poly([[px-10,base+4],[px-5,base-h],[px+5,base-h+1],[px+11,base+3]],pineColor);
+      } else pine(px,base+5,13+landscape()*44,pineColor,pineSun);
+    }
+    hillBand(hc[2],261,17,3.1,.017);
+    if(pal==='grass' || pal==='ice'){
+      for(var n=0;n<7;n++){
+        var cx=40+n*113,cy=ridgeY(cx)+3;
+        g.fillStyle=dark?'#606c8a':'#f7d8a3';
+        g.fillRect(cx-11,cy-18,22,17);
+        poly([[cx-15,cy-17],[cx,cy-32],[cx+15,cy-17]],dark?'#623c50':'#c25d43');
+        g.fillStyle=dark?'#ffd677':'#694d41';
+        g.fillRect(cx-6,cy-13,5,6);g.fillRect(cx+3,cy-11,5,10);
+      }
+    }
+
 
     // 天气色调
     var tint = wid === 'storm' ? 'rgba(50,60,78,0.24)' : wid === 'toxic' ? 'rgba(130,190,70,0.16)' : wid === 'ice' ? 'rgba(220,240,255,0.2)' : null;
@@ -2634,12 +3459,27 @@
         g.fillStyle = 'rgba(' + L[2] + ',' + L[3] + ')';
         g.beginPath();
         g.ellipse(cl.x, cl.y + L[1], cl.w * 0.42, cl.w * 0.17, 0, 0, Math.PI * 2);
+        g.moveTo(cl.x + cl.w * 0.54, cl.y - 8 + L[1]);
         g.ellipse(cl.x + cl.w * 0.26, cl.y - 8 + L[1], cl.w * 0.28, cl.w * 0.2, 0, 0, Math.PI * 2);
+        g.moveTo(cl.x + cl.w * .06, cl.y - 5 + L[1]);
         g.ellipse(cl.x - cl.w * 0.18, cl.y - 5 + L[1], cl.w * 0.24, cl.w * 0.16, 0, 0, Math.PI * 2);
         g.fill();
       });
     });
 
+    // 高空慢慢飘过的热气球不参与碰撞。
+    if (wid!=='storm' && wid!=='gale') {
+      g.save();
+      g.translate((now*.005+103)%(W+90)-45,85+Math.sin(now*.001)*5);
+      g.scale(.8,.8);
+      g.strokeStyle=dark?'#bdc1d0':'#8b5f4b';g.lineWidth=1;
+      g.beginPath(); g.moveTo(-8,11);g.lineTo(-4,26);g.lineTo(4,26);g.lineTo(8,11);g.stroke();
+      g.fillStyle='#9f6039';g.fillRect(-5,24,10,7);
+      g.fillStyle=dark?'#904865':'#f86d51';g.beginPath();g.ellipse(0,0,19,22,0,0,7);g.fill();
+      g.fillStyle=dark?'#d39575':'#ffdc95';g.beginPath();g.ellipse(0,0,11,22,0,0,7);g.fill();
+      g.fillStyle=dark?'#8b4970':'#ee8354';g.beginPath();g.ellipse(0,0,4,22,0,0,7);g.fill();
+      g.restore();
+    }
     // 天气粒子
     if (wid === 'storm' || wid === 'gale') {
       g.strokeStyle = wid === 'storm'
@@ -2744,6 +3584,8 @@
       ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 12 + (sp % 3) * 6, ly); ctx.stroke();
     }
 
+    drawRings(ctx,now);
+
     // 4.5 落点练习圆环
     if (mode === 'snipe' && state.targets) {
       state.targets.forEach(function (tg) {
@@ -2799,9 +3641,11 @@
 
         ctx.save();
         ctx.fillStyle = cur.armedItem === 'tp' ? '#63e6be' : '#ff9a45';
-        // 逐步积分含风力，直到撞地/撞水，画出完整预估弧线
-        for (var d = 0; d < 90; d++) {
-          var dt = 0.035;
+        ctx.strokeStyle = '#633f32';
+        ctx.lineWidth = 1.7;
+        // 按 60Hz 预估标准弹道，遇到角色、靶子或地形时停止。
+        var dt = 1 / 60;
+        for (var d = 0; d < 195; d++) {
           pvx += state.wind * effectiveWindAccel() * dt;
           pvy += GRAVITY * dt;
           px += pvx * dt;
@@ -2810,15 +3654,16 @@
             landX = px; landY = Math.min(py, WATER_Y); landed = true;
             break;
           }
-          if (isSolid(px, py)) {
+          if (hitsActorOrTarget(px, py, pvx, pvy, (d+1)*dt, cur.id) || isSolid(px, py)) {
             landX = px; landY = py; landed = true;
             break;
           }
-          if (d % 2 === 0) {
-            ctx.globalAlpha = Math.max(0.15, 0.85 - d / 100);
+          if (d % 3 === 0) {
+            ctx.globalAlpha = Math.max(0.65, 1 - d / 310);
             ctx.beginPath();
-            ctx.arc(px, py, Math.max(1.6, 4.2 - d * 0.03), 0, Math.PI * 2);
+            ctx.arc(px, py, Math.max(3.2, 4.2 - d * 0.012), 0, Math.PI * 2);
             ctx.fill();
+            ctx.stroke();
           }
         }
         if (landed && cur.armedItem !== 'tp') {
@@ -3000,7 +3845,7 @@
     if (dy > 16) { dx = -dx; dy = -dy; }
     cur.facing = dx >= 0 ? 1 : -1;
     var desiredWorld = Math.atan2(dy, dx);
-    var relRad = cur.facing === 1 ? (cur.slope - desiredWorld) : (desiredWorld - Math.PI - cur.slope);
+    var relRad = cur.facing === 1 ? (cur.slope - desiredWorld) : (desiredWorld + (desiredWorld < 0 ? Math.PI : -Math.PI) - cur.slope);
     var relDeg = relRad * (180 / Math.PI);
     cur.relAngle = Math.max(cur.cls.minRelAng, Math.min(cur.cls.maxRelAng, relDeg));
     if (!touchAimOnly) {
@@ -3286,6 +4131,10 @@
         b.classList.toggle('active', b.dataset.role === selectedClass);
       });
       persistProgress();
+      if (mode === 'online') {
+        updateHud();
+        return;
+      }
       initGame();
     });
   });
@@ -3304,8 +4153,12 @@
       els.fuelReadout.style.color = cur.fuel <= 0 ? '#e03131' : '';
     }
     els.powerReadout.textContent = '力度 ' + Math.round(chargePower) + '%';
-    if (els.btnLeft) els.btnLeft.disabled = state.phase !== 'aim' || cur.isAi || cur.fuel <= 0;
-    if (els.btnRight) els.btnRight.disabled = state.phase !== 'aim' || cur.isAi || cur.fuel <= 0;
+    var canDrive = state.phase === 'aim' && !cur.isAi && (!isOnline() || isMyOnlineTurn());
+    if (els.btnLeft) els.btnLeft.disabled = !canDrive || cur.fuel <= 0;
+    if (els.btnRight) els.btnRight.disabled = !canDrive || cur.fuel <= 0;
+    if (els.btnThrow) els.btnThrow.disabled = !canDrive;
+    if (els.btnAngUp) els.btnAngUp.disabled = !canDrive;
+    if (els.btnAngDown) els.btnAngDown.disabled = !canDrive;
     els.powerFill.style.width = Math.round(chargePower) + '%';
     if (isCharging && els.chargePct) els.chargePct.textContent = Math.round(chargePower) + '%';
     if (cur.lastPower > 0) {
@@ -3319,6 +4172,7 @@
   function updateHud() {
     var cur = activeTank();
     if (!state || !state.tanks) return;
+    renderRingHud();
     els.meterWind.textContent = state.wind === 0 ? '无风 0' : (state.wind > 0 ? ('右风 +' + state.wind) : ('左风 ' + state.wind));
     if (els.meterWeather) {
       els.meterWeather.textContent = (state.weather && state.weather.name) || '天气';
@@ -3357,23 +4211,27 @@
       ? ('每日同种 · ' + todayKey())
       : (mode === 'pvp'
         ? '双人同屏'
-        : (mode === 'survival'
-          ? ('耐力无尽 · 第 ' + (state.wave || 1) + ' 波')
-          : (mode === 'snipe'
-            ? ('落点练习 · 次 ' + Math.max(0, state.shotsLeft || 0) + ' · 环 ' + (SNIPE_TARGETS - snipeTargetsLeft()) + '/' + SNIPE_TARGETS)
-            : (mode === 'boss' ? ('章末关 · ' + (state.levelName || lvLabel)) : ('闯关 · ' + lvLabel)))));
+        : (mode === 'online'
+          ? (online.room && online.room.phase === 'playing' ? '社友对战 · 对局中' : '社友对战 · 大厅')
+          : (mode === 'survival'
+            ? ('耐力无尽 · 第 ' + (state.wave || 1) + ' 波')
+            : (mode === 'snipe'
+              ? ('落点练习 · 次 ' + Math.max(0, state.shotsLeft || 0) + ' · 环 ' + (SNIPE_TARGETS - snipeTargetsLeft()) + '/' + SNIPE_TARGETS)
+              : (mode === 'boss' ? ('章末关 · ' + (state.levelName || lvLabel)) : ('闯关 · ' + lvLabel))))));
     els.modeDesc.textContent = mode === 'daily'
       ? ('北京时间日榜 · ' + ((state.mapName || '') + ' / ' + ((state.weather && state.weather.name) || '')) + ' · 可反复刷最高分')
       : (mode === 'pvp'
         ? '蓝方 P1 与红方 P2 轮流操作，挖开悬空桥让对方落入水区！'
-        : (mode === 'survival'
-          ? '清波后三选一强化；榜优先比波次。靠近中心加分更高，一次碰上多人算多目标，挖穿落水算出局。'
-          : (mode === 'snipe'
-            ? ('限 ' + SNIPE_SHOTS + ' 发打完 ' + SNIPE_TARGETS + ' 个圆环。圆心 100 / 中环 60 / 外环 30。榜 ID：tank-v2-snipe')
-            : (mode === 'boss'
-              ? ('轮换章末关卡；通过后进下一位。榜 ID：tank-v2-boss · ' + ((state.mapName || '') + ' / ' + ((state.weather && state.weather.name) || '')))
-              : ((state.mapName || '') + ' · ' + ((state.weather && state.weather.name) || '') +
-                ' · 三星：通关 + 生命>50% + 回合≤' + (state.maxTurns || 12))))));
+        : (mode === 'online'
+          ? '真人联机 1v1：匹配或房间码约战，公开房进联机大厅。轮流抛出，挖地形落水出局。'
+          : (mode === 'survival'
+            ? '清波后三选一强化；榜优先比波次。靠近中心加分更高，一次碰上多人算多目标，挖穿落水算出局。'
+            : (mode === 'snipe'
+              ? ('限 ' + SNIPE_SHOTS + ' 发打完 ' + SNIPE_TARGETS + ' 个圆环。圆心 100 / 中环 60 / 外环 30。榜 ID：tank-v2-snipe')
+              : (mode === 'boss'
+                ? ('轮换章末关卡；通过后进下一位。榜 ID：tank-v2-boss · ' + ((state.mapName || '') + ' / ' + ((state.weather && state.weather.name) || '')))
+                : ((state.mapName || '') + ' · ' + ((state.weather && state.weather.name) || '') +
+                  ' · 三星：通关 + 生命>50% + 回合≤' + (state.maxTurns || 12)))))));
 
     var mine = state.tanks.filter(function (t) { return t.team === 0 && t.alive; })[0] || state.tanks[0];
     var foes = state.tanks.filter(function (t) { return t.team === 1 && t.alive; });
@@ -3437,6 +4295,7 @@
     if (els.btnSnipe) els.btnSnipe.classList.toggle('active', mode === 'snipe');
     if (els.btnLeader) els.btnLeader.classList.toggle('active', mode === 'boss');
     els.btnPvp.classList.toggle('active', mode === 'pvp');
+    if (els.btnOnline) els.btnOnline.classList.toggle('active', mode === 'online');
     if (platformMuted) {
       els.btnSound.textContent = '静音';
       els.btnSound.setAttribute('aria-pressed', 'false');
@@ -3582,7 +4441,7 @@
 
   async function submitScore(options) {
     options = options || {};
-    if (!state.won || state.submitted || mode === 'pvp') return;
+    if (!state.won || state.submitted || mode === 'pvp' || mode === 'online') return;
     els.btnSubmit.disabled = true;
     els.btnModalSubmit.disabled = true;
     try {
@@ -3611,7 +4470,21 @@
 
   function switchMode(next) {
     if (mode === next) return;
+    var prev = mode;
+    if (prev === 'online' && next !== 'online') {
+      Promise.resolve().then(onlineLeave);
+      showOnlineLobby(false);
+      if (els.appRoot) els.appRoot.classList.remove('online-waiting');
+    }
     mode = next;
+    if (next === 'online') {
+      initGame();
+      renderLevelList();
+      refreshBoard();
+      updateHud();
+      Promise.resolve().then(enterOnlineMode);
+      return;
+    }
     initGame();
     renderLevelList();
     refreshBoard();
@@ -3623,9 +4496,27 @@
   if (els.btnSnipe) els.btnSnipe.addEventListener('click', function () { switchMode('snipe'); });
   if (els.btnLeader) els.btnLeader.addEventListener('click', function () { switchMode('boss'); });
   els.btnPvp.addEventListener('click', function () { switchMode('pvp'); });
-  els.btnRestart.addEventListener('click', initGame);
-  els.btnModalRetry.addEventListener('click', initGame);
+  if (els.btnOnline) els.btnOnline.addEventListener('click', function () { switchMode('online'); });
+  els.btnRestart.addEventListener('click', function () {
+    if (mode === 'online') {
+      Promise.resolve().then(onlineLeave).then(enterOnlineMode);
+      return;
+    }
+    initGame();
+  });
+  els.btnModalRetry.addEventListener('click', function () {
+    if (mode === 'online') {
+      Promise.resolve().then(onlineLeave).then(enterOnlineMode);
+      return;
+    }
+    initGame();
+  });
   els.btnModalPrimary.addEventListener('click', function () {
+    if (mode === 'online') {
+      els.modalOverlay.classList.add('hidden');
+      Promise.resolve().then(onlineLeave).then(enterOnlineMode);
+      return;
+    }
     if (state.won && mode === 'campaign') {
       progress.level = Math.min(TOTAL_LEVELS, progress.level + 1);
       persistProgress();
@@ -3676,6 +4567,7 @@
     await loadProgress();
     await syncPlatformAudioPref();
     if (platformMuted) soundOn = false;
+    await setupOnlineChannel();
 
     if (els.btnMenu) {
       els.btnMenu.addEventListener('click', function () {
@@ -3690,7 +4582,7 @@
       els.sidePanel.addEventListener('click', function (ev) {
         var t = ev.target;
         if (!t || !t.closest) return;
-        if (t.closest('.role-card, .level-btn, #btnCampaign, #btnDaily, #btnSurvival, #btnSnipe, #btnLeader, #btnPvp, #btnRestart')) {
+        if (t.closest('.role-card, .level-btn, #btnCampaign, #btnDaily, #btnSurvival, #btnSnipe, #btnLeader, #btnPvp, #btnOnline, #btnRestart')) {
           setSideOpen(false);
           layoutCanvas();
         }
@@ -3706,8 +4598,7 @@
     clearInterval(pollTimer);
     pollTimer = setInterval(refreshBoard, POLL_MS);
     requestAnimationFrame(loop);
-    setTimeout(layoutCanvas, 50);
-    setTimeout(layoutCanvas, 300);
+    if (window.ResizeObserver) new ResizeObserver(layoutCanvas).observe(canvas.parentElement);
   } catch (err) {
     console.error(err);
     if (els.hint) els.hint.textContent = '初始化异常，请刷新重试。';

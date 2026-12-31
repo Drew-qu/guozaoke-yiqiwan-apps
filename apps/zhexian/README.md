@@ -1,20 +1,29 @@
 # 折线 · 一起玩
 
-三种玩法共用一套壳：
+## 4.0.0 · 星图
+
+从 1 号星出发，按数字顺序点亮编号星，星芒可以在中途穿插。连完全部星芒后才能抵达末号星，线段不能交叉。拖回上一颗星即可退一步。
+
+新增限序星图、三档难度与每日星图，重绘星空盘面与轨迹。修正每日题生成、用时统计，支持无 SDK 本地预览。
+
+四种玩法共用一套盘面。
 
 | 玩法 | 规则 | 难在哪 |
 |------|------|--------|
+| **星图** | 从 1 到末号，按序接通编号星 | 其余星芒必须在中途穿插 |
 | **折线** | 任意角度连点，不交叉；可有墙 / S·E | 房间顺序、窄口、堵死 |
 | **描边** | 沿预置灰边走完每条边（点可重复） | 欧拉路径 / 奇点起终点 |
 | **填格** | 网格上下左右相邻，一笔填满 | 死角与奇偶性 |
 
 生涯 / 每日 / 三难度 / 拖拽 / 五声音效 / 过关显形 / 分玩法排行榜。
 
+每日榜使用 `path-d-YYYY-MM-DD-玩法-难度`，符合平台 32 字符限制。原生涯榜和存档键保留。
+
 ## 打包
 
 ```bash
-cd /Users/qudu/project/yiqiwan-zhexian
-zip -r zhexian-3.0.0.zip manifest.json index.html app.js style.css levels.json
+cd apps/zhexian
+zip -r zhexian-4.0.0.zip manifest.json index.html app.js style.css levels.json image.jpeg
 ```
 
 上传到 https://www.guozaoke.com/apps/developer （标识建议 `zhexian`）。

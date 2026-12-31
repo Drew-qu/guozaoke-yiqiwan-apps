@@ -5,24 +5,27 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>弹珠破阵</title>
-  <link rel="stylesheet" href="style.css?v=1.0.2">
+  <link rel="stylesheet" href="style.css?v=2.0.0">
 </head>
 <body>
   <div class="app" id="app">
     <header class="top">
       <div class="titles">
-        <h1>弹珠破阵</h1>
+        <div class="brand"><svg viewBox="0 0 56 50" width="48" height="46" aria-hidden="true">
+          <g fill="none" stroke="currentColor" stroke-width="4"><path d="M4 41 22 9l15 25 12-21"/><path stroke="#fd71b1" d="M13 42 22 26l9 16"/></g>
+          <circle cx="49" cy="9" r="6" fill="#ffca68"/>
+        </svg><div><h1>弹珠破阵</h1><b>PRISM RUN</b></div></div>
         <p id="modeSub" class="sub">经典无尽 · 肉鸽弹球</p>
       </div>
       <div class="meters" aria-live="polite">
-        <span id="meterWave">第 1 关</span>
-        <span id="meterScore">得分 0</span>
-        <span id="meterBalls">弹珠 1</span>
+        <div class="stat"><span>回合</span><b id="meterWave">01</b></div>
+        <div class="stat"><span>得分</span><b id="meterScore">0</b></div>
+        <div class="stat"><span>弹珠</span><b id="meterBalls">1</b></div>
         <button type="button" id="btnSound" class="meter-btn" aria-pressed="true" title="音效开关">🔊 音效</button>
       </div>
     </header>
 
-    <div class="main">
+
       <section class="stage" aria-label="弹球盘面">
         <div class="canvas-wrap">
           <canvas id="board" width="420" height="600" role="img" aria-label="拖动瞄准发射弹珠击碎数字砖块"></canvas>
@@ -50,18 +53,22 @@
           </div>
         </div>
 
+        <div class="reactor">
+          <div><span>反弹充能</span><strong id="chargeCount">0 / 6</strong><i id="chargeTrack"></i></div>
+          <button type="button" id="btnSurge" aria-pressed="false" disabled>启动超频</button>
+        </div>
         <div class="stage-bar">
           <p id="hint" class="hint" role="status">在盘面按住拖动瞄准，松手发射</p>
           <div class="stage-tools">
-            <button type="button" id="btnSpeed" class="mini-btn hidden">⏩ 2x 加速</button>
-            <button type="button" id="btnRecall" class="mini-btn hidden">⏬ 收球</button>
+            <button type="button" id="btnSpeed" class="mini-btn hidden">加速</button>
+            <button type="button" id="btnRecall" class="mini-btn hidden">收球</button>
           </div>
         </div>
       </section>
 
       <aside class="side" aria-label="控制与排行榜">
         <div class="panel">
-          <h2>模式</h2>
+          <h2>选择模式</h2>
           <div class="mode-row" role="group" aria-label="模式选择">
             <button type="button" id="btnClassic" class="chip active">经典无尽</button>
             <button type="button" id="btnDaily" class="chip">每日同种</button>
@@ -69,6 +76,10 @@
           <p class="muted tight" id="modeDesc">自由冲分，每 5 回合三选一强化。</p>
         </div>
 
+        <div class="panel">
+          <h2>超频核心</h2>
+          <p class="power-desc">碰墙充能，满 6 格可启动超频。下一轮每颗弹珠伤害 <b>+2</b>，击中时震碎相邻砖块 1 点。</p>
+        </div>
         <div class="panel">
           <h2>已获强化</h2>
           <div id="buildTags" class="build-tags">
@@ -96,9 +107,8 @@
           <p id="boardMine" class="muted"></p>
         </div>
       </aside>
-    </div>
   </div>
   <script defer src="/sdk/v1/yiqiwan.js?v=1.13.0"></script>
-  <script defer src="app.js?v=1.0.2"></script>
+  <script defer src="app.js?v=2.0.0"></script>
 </body>
 </html>

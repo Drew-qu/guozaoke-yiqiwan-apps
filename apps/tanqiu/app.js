@@ -19,11 +19,15 @@
   var BASE_SPEED = 560; // px/s
   var FIRE_INTERVAL = 0.068; // 秒/颗
   var PERK_EVERY = 5;
+  var CHARGE_MAX = 6;
 
   var canvas = document.getElementById('board');
   var ctx = canvas.getContext('2d');
 
   var els = {
+    btnSurge: document.getElementById('btnSurge'),
+    chargeCount: document.getElementById('chargeCount'),
+    chargeTrack: document.getElementById('chargeTrack'),
     modeSub: document.getElementById('modeSub'),
     modeDesc: document.getElementById('modeDesc'),
     meterWave: document.getElementById('meterWave'),
@@ -299,6 +303,7 @@
   var mode = 'classic'; // 'classic' | 'daily'
   var autoSubmit = false;
   var rng = Math.random;
+  var roll = Math.random;
   var progress = {
     bestClassic: 0,
     bestDaily: {},
@@ -353,6 +358,8 @@
       rng = mulberry32((Date.now() ^ (Math.random() * 0xffffffff)) >>> 0);
     }
 
+    roll = mode === 'daily' ? mulberry32(hashString('prism-hit-' + todayKey())) : Math.random;
+    isAiming = false;
     buildTagMap = {};
     buildTagList = [];
     renderBuildTags();
@@ -361,7 +368,11 @@
       phase: 'aim', // 'aim' | 'shoot' | 'perk' | 'over'
       wave: 1,
       score: 0,
-      ballCount: 1,
+      ballCount: 3,
+      charge: 0,
+      armed: false,
+      overdrive: false,
+      surges: 0,
       pendingAddBalls: 0,
       launchX: W / 2,
       nextLaunchX: null,
@@ -395,7 +406,13 @@
     els.btnSpeed.classList.remove('active');
     els.btnRecall.classList.add('hidden');
 
+    // 两层起始阵，留出穿到顶端横扫的通道。
     spawnRow();
+    state.bricks.concat(state.pickups).forEach(function(b){b.row++; b.y+=CELL_H;});
+    spawnRow();
+    state.bricks.forEach(function (b) {
+      if (b.row === 0 && b.col % 2 === 0) b.hp = b.maxHp = 2;
+    });
     updateHud();
     els.hint.textContent = '在盘面按住拖动瞄准，松手发射';
   }
@@ -428,7 +445,7 @@
         continue;
       }
       // 随波次提高生成密度
-      var prob = Math.min(0.76, 0.42 + wave * 0.012);
+      var prob = wave === 1 ? 0.76 : Math.min(0.76, 0.42 + wave * 0.012);
       if (rng() < prob) {
         var isTough = wave >= 4 && rng() < 0.16;
         var baseHp = wave + Math.floor(wave * wave * 0.04);
@@ -474,6 +491,12 @@
       state.launchX = Math.max(24, Math.min(W - 24, state.nextLaunchX));
       state.nextLaunchX = null;
     }
+    // 清空全场额外奖励分
+    if (state.bricks.length === 0) {
+      state.score += state.wave * 20;
+      spawnFloatText(W / 2, H * 0.45, '全清奖励 +' + (state.wave * 20), '#ffd166');
+    }
+
     state.wave += 1;
     state.speedMult = 1;
     els.btnSpeed.classList.add('hidden');
@@ -503,12 +526,6 @@
       spawnRow();
     }
 
-    // 清空全场额外奖励分
-    if (state.bricks.length === 0) {
-      state.score += state.wave * 20;
-      spawnFloatText(W / 2, H * 0.45, '全清奖励 +' + (state.wave * 20), '#ffd166');
-    }
-
     updateHud();
 
     // 每 PERK_EVERY 回合弹出肉鸽三选一
@@ -516,12 +533,14 @@
       openPerkChoice();
     } else {
       state.phase = 'aim';
+      updateReactor();
       els.hint.textContent = '第 ' + state.wave + ' 关 · 拖动瞄准发射';
     }
   }
 
   function openPerkChoice() {
     state.phase = 'perk';
+    updateReactor();
     sfxPerk();
     els.perkWaveNum.textContent = String(state.wave - 1);
     els.perkList.innerHTML = '';
@@ -558,13 +577,14 @@
 
   function triggerGameOver() {
     state.phase = 'over';
+    updateHud();
     sfxOver();
     saveLocalBest();
     els.btnSubmit.disabled = false;
     els.btnOverSubmit.disabled = false;
     els.overSummary.textContent =
       (mode === 'daily' ? '每日同种 ' + todayKey() : '经典无尽') +
-      ' · 坚持到第 ' + state.wave + ' 关 · 总分 ' + state.score + ' · 最终弹珠 ' + state.ballCount + ' 颗';
+      ' · 坚持到第 ' + state.wave + ' 关 · 总分 ' + state.score + ' · 最终弹珠 ' + state.ballCount + ' 颗 · 超频 ' + state.surges + ' 次';
     els.overOverlay.classList.remove('hidden');
     els.hint.textContent = '砖块突破底线，游戏结束';
     refreshBoard();
@@ -579,12 +599,21 @@
     ensureAudio();
     comboTone = 0;
     state.phase = 'shoot';
+    state.overdrive = state.armed;
+    if (state.armed) {
+      state.surges++;
+      state.charge = 0;
+      state.armed = false;
+      spawnBurst(state.launchX, BOTTOM_LINE, '#ff7fb9', 16);
+      sfxPerk();
+    }
+    updateReactor();
     state.fireAngle = angle;
     state.toFire = state.ballCount;
     state.fireCooldown = 0;
     state.shootElapsed = 0;
     state.nextLaunchX = null;
-    els.hint.textContent = '连射中… 可随时点击右侧加速或收球';
+    els.hint.textContent = state.overdrive ? '超频中 · 每击 +2 并溅射' : '连射中 · 碰墙为下一轮充能';
 
     // 如果有贯穿激光强化，开火瞬间射出一道贯穿光束
     if (state.mods.laserDmg > 0) {
@@ -637,7 +666,7 @@
       spawnFloatText(b.x + b.w / 2, b.y + 8, '-' + dmg + '!', '#ffe066');
     }
 
-    if (allowBlast && state.mods.blastDmg > 0 && rng() < state.mods.blastChance) {
+    if (allowBlast && state.mods.blastDmg > 0 && roll() < state.mods.blastChance) {
       var cx = b.x + b.w / 2;
       var cy = b.y + b.h / 2;
       spawnBurst(cx, cy, '#ff9f43', 8);
@@ -732,7 +761,12 @@
     }
 
     // 子步进防穿模
-    var subSteps = 4;
+    state.balls.forEach(function(ball) {
+      if (!ball.tail) ball.tail = [];
+      ball.tail.push({x: ball.x,y: ball.y});
+      if (ball.tail.length > 7) ball.tail.shift();
+    });
+    var subSteps = Math.max(4,Math.ceil(simDt*BASE_SPEED/BALL_R));
     var stepDt = simDt / subSteps;
     var newPhantoms = [];
 
@@ -760,6 +794,14 @@
         }
 
         if (hitWall) {
+          if (!ball.phantom && !state.overdrive && state.charge < CHARGE_MAX) {
+            state.charge++;
+            spawnBurst(ball.x, ball.y, '#9decff', 5);
+            if (state.charge === CHARGE_MAX) {
+              sfxPickup();
+              spawnFloatText(W / 2, H * .53, '充能完成 · 下一轮可超频', '#ffe5a5');
+            }
+          }
           // 防止水平死循环 / 速度崩坏
           if (Math.abs(ball.vy) < 42) {
             ball.vy = ball.vy >= 0 ? 55 : -55;
@@ -775,8 +817,8 @@
           // 镜像折射词条：撞墙概率分裂临时球
           if (!ball.phantom && state.mods.splitChance > 0 && state.balls.length + newPhantoms.length < 90) {
             ball.wallHits += 1;
-            if (ball.wallHits % 2 === 0 && rng() < state.mods.splitChance) {
-              var spread = (rng() - 0.5) * 0.45;
+            if (ball.wallHits % 2 === 0 && roll() < state.mods.splitChance) {
+              var spread = (roll() - 0.5) * 0.45;
               var ang = Math.atan2(ball.vy, ball.vx) + spread;
               newPhantoms.push({
                 x: ball.x, y: ball.y,
@@ -831,10 +873,17 @@
               ball.y += overlapTop < overlapBottom ? -minOverlapY : minOverlapY;
             }
 
-            var isCrit = state.mods.critChance > 0 && rng() < state.mods.critChance;
-            var dmg = state.mods.damage * (isCrit ? 2 : 1);
+            var isCrit = state.mods.critChance > 0 && roll() < state.mods.critChance;
+            var dmg = (state.mods.damage + (state.overdrive ? 2 : 0)) * (isCrit ? 2 : 1);
             sfxHit(isCrit);
             damageBrick(b, dmg, isCrit, true);
+            if (state.overdrive) {
+              state.bricks.forEach(function (other) {
+                if (Math.abs(b.col - other.col) + Math.abs(b.row - other.row) === 1) {
+                  damageBrick(other, 1, false, false);
+                }
+              });
+            }
             break;
           }
         }
@@ -846,7 +895,12 @@
       cleanupBricks();
     }
 
-    updateHud();
+    if (state.lastCharge !== state.charge || state.lastScore !== state.score || state.lastPickup !== state.pendingAddBalls) {
+      updateHud();
+      state.lastCharge = state.charge;
+      state.lastScore = state.score;
+      state.lastPickup = state.pendingAddBalls;
+    }
 
     // 卡球兜底：超时自动收球，避免永远接不回来
     if (state.toFire <= 0 && state.balls.length > 0 && state.shootElapsed > 18) {
@@ -897,11 +951,12 @@
 
   // --- 绘制 ---
   function brickColor(hp) {
-    if (hp <= 4) return '#2fa88e';
-    if (hp <= 12) return '#3b8ec2';
-    if (hp <= 25) return '#e08e36';
-    if (hp <= 50) return '#d9534f';
-    return '#9b59b6';
+    if (hp <= 1) return '#68e1ff';
+    if (hp <= 4) return '#8c99ff';
+    if (hp <= 12) return '#db85fe';
+    if (hp <= 25) return '#ffad51';
+    if (hp <= 50) return '#ff6886';
+    return '#fc59b9';
   }
 
   function drawRoundedRect(x, y, w, h, r) {
@@ -925,10 +980,10 @@
     var dx = Math.cos(aimAngle);
     var dy = Math.sin(aimAngle);
 
-    // 追踪一段带墙壁一次反射的虚线
+    // 追踪一段带墙壁反射的虚线
     var pts = [{ x: x, y: y }];
-    var remaining = 440;
-    for (var bounce = 0; bounce < 2 && remaining > 0; bounce++) {
+    var remaining = 940;
+    for (var bounce = 0; bounce < 4 && remaining > 0; bounce++) {
       var tHit = remaining;
       var hitX = false;
       var hitY = false;
@@ -943,6 +998,19 @@
         var tt = (BALL_R - y) / dy;
         if (tt > 0 && tt < tHit) { tHit = tt; hitX = false; hitY = true; }
       }
+      // 预测到第一块砖即止，避免穿过砖块的虚假指引。
+      for (var step = 0; step < tHit; step += 3) {
+        var px=x+dx*step, py=y+dy*step;
+        if (state.bricks.some(function (b) {
+          var ox=px-Math.max(b.x,Math.min(px,b.x+b.w));
+          var oy=py-Math.max(b.y,Math.min(py,b.y+b.h));
+          return ox*ox+oy*oy<=BALL_R*BALL_R;
+        })) {
+          tHit=step;
+          hitX=hitY=false;
+          break;
+        }
+      }
       x += dx * tHit;
       y += dy * tHit;
       pts.push({ x: x, y: y });
@@ -956,7 +1024,8 @@
     ctx.beginPath();
     ctx.moveTo(pts[0].x, pts[0].y);
     for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.strokeStyle = 'rgba(61, 184, 173, 0.85)';
+    ctx.strokeStyle = state.armed ? '#ff80c8' : '#affaff';
+    ctx.lineDashOffset = -performance.now() / 35;
     ctx.lineWidth = 2.5;
     ctx.setLineDash([7, 7]);
     ctx.stroke();
@@ -964,40 +1033,127 @@
     ctx.restore();
   }
 
-  function draw() {
-    var dark = document.documentElement.dataset.theme === 'dark';
-
-    // 背景
-    var bg = ctx.createLinearGradient(0, 0, 0, H);
-    if (dark) {
-      bg.addColorStop(0, '#141f24');
-      bg.addColorStop(1, '#0d1418');
-    } else {
-      bg.addColorStop(0, '#f3f8f7');
-      bg.addColorStop(1, '#e1eeec');
+  // 缓存整幅夜景，光点、玻璃反射和球迹单独绘制。
+  var skyline = null;
+  function paintSkyline() {
+    var layer = document.createElement('canvas');
+    layer.width = W * 2;
+    layer.height = H * 2;
+    var g = layer.getContext('2d');
+    g.scale(2, 2);
+    var rand = mulberry32(10042);
+    var sky = g.createLinearGradient(0, 0, 0, H);
+    ['#0d122c', '#182042', '#482b69', '#753769', '#1e204a', '#0d112a'].forEach(function (color,i) { sky.addColorStop(i / 5,color); });
+    g.fillStyle = sky;
+    g.fillRect(0,0,W,H);
+    for (var i=0; i<200; i++) {
+      g.fillStyle = 'rgba(223,234,255,' + (0.18 + rand() * 0.62) + ')';
+      g.fillRect(rand()*W,rand()*382,1 + rand()*0.8,1.2);
     }
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // 淡网格参考线
-    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.035)' : 'rgba(29,42,46,0.05)';
-    ctx.lineWidth = 1;
-    for (var c = 1; c < COLS; c++) {
-      ctx.beginPath();
-      ctx.moveTo(c * CELL_W, 0);
-      ctx.lineTo(c * CELL_W, BOTTOM_LINE);
-      ctx.stroke();
+    var glow = g.createRadialGradient(210,348,12,210,348,175);
+    glow.addColorStop(0,'#ff8454a8');
+    glow.addColorStop(1,'#ff5e6600');
+    g.fillStyle = glow;
+    g.fillRect(0,170,W,350);
+    g.save();
+    g.beginPath(); g.arc(210,350,79,0,Math.PI*2); g.clip();
+    var sun = g.createLinearGradient(0,270,0,420);
+    sun.addColorStop(0,'#ffcf7c');sun.addColorStop(0.45,'#fe8176');sun.addColorStop(1,'#ed3c9b');
+    g.fillStyle = sun;
+    g.fillRect(120,269,180,48);
+    for (var y=319; y<423; y+=11) g.fillRect(120,y,180,10-(y-319)*0.07);
+    g.restore();
+    for(var band=0;band<3;band++){
+      for(var x=0;x<W;){
+        var w=9+rand()*22;
+        var roof=399+band*14-rand()*51-Math.abs(x-210)*0.42;
+        g.fillStyle=['#532956','#302251','#151933'][band];
+        g.fillRect(x,roof,w,438-roof);
+        if(rand()>.46){
+          g.fillRect(x+w*.27,roof-5,w*.45,7);
+          g.fillRect(x+w*.49,roof-16,1.2,13);
+          g.fillStyle='#ff818c';g.fillRect(x+w*.49,roof-16,1.5,2);
+        }
+        g.fillStyle=['#ff96b36b','#9f9bff94','#76e4fe9a'][band];
+        for(var wx=x+3;wx<x+w-2;wx+=5)
+          for(var wy=roof+4;wy<432;wy+=6) if(rand()<.34) g.fillRect(wx,wy,2.2,2);
+        x+=w+.4;
+      }
     }
+    var floor=g.createLinearGradient(0,434,0,H);
+    floor.addColorStop(0,'#503063');floor.addColorStop(.23,'#211d48');floor.addColorStop(1,'#0d1129');
+    g.fillStyle=floor; g.fillRect(0,432,W,H-432);
+    g.strokeStyle='#bd74ff54';g.lineWidth=1;
+    g.beginPath();
+    for (var dx=-16;dx<=16;dx++){
+      g.moveTo(210+dx*12,432);g.lineTo(210+dx*88,H);
+    }
+    for(var d=1;d<176;d=d*1.45+4){g.moveTo(0,432+d);g.lineTo(W,432+d)}
+    g.stroke();
+    g.fillStyle='#ff87b6aa';g.fillRect(0,432,W,1.5);
+    g.fillStyle='#090e2540'; g.fillRect(0,0,W,H);
+    g.strokeStyle='#9dcfff25';
+    for(var c=1;c<COLS;c++){g.beginPath();g.moveTo(c*CELL_W,10);g.lineTo(c*CELL_W,431);g.stroke();}
+    for(var side=0;side<2;side++){
+      g.fillStyle='#8addff66';g.fillRect(side?W-3:1,14,2,452);
+      for(var m=0;m<8;m++){
+        g.fillStyle='#92f3ff';g.fillRect(side?W-4:1,24+m*59,3,14);
+      }
+    }
+    return layer;
+  }
 
-    // 警戒底线
-    var dangerY = TOP_OFFSET + DANGER_ROW * CELL_H;
+  function drawPrism(b, t) {
+    var color = brickColor(b.hp);
     ctx.save();
-    ctx.strokeStyle = 'rgba(220, 75, 75, 0.35)';
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(8, dangerY);
-    ctx.lineTo(W - 8, dangerY);
-    ctx.stroke();
+    ctx.translate(b.x,b.y);
+    drawRoundedRect(0,0,b.w,b.h,7);
+    ctx.fillStyle='#0c0d28';ctx.fill();
+    var tint = ctx.createLinearGradient(0,0,13,b.h);
+    tint.addColorStop(0,color+'c0');tint.addColorStop(.45,color+'59');tint.addColorStop(1,color+'26');
+    ctx.fillStyle=b.flash>0?'#fff':tint;ctx.fill();
+    ctx.strokeStyle=b.tough?'#ffe481':color;ctx.lineWidth=2;ctx.stroke();
+    ctx.clip();
+    ctx.fillStyle='#ffffff25';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(b.w,0);
+    ctx.lineTo(0,b.h*.72);ctx.fill();
+    ctx.fillStyle='#ffffff24';
+    var sx=((t*.04+b.x+b.y)%320)-60;
+    ctx.transform(1,0,-.36,1,0,0);ctx.fillRect(sx,0,6,b.h);ctx.transform(1,0,.36,1,0,0);
+    ctx.fillStyle='#fffe';ctx.fillRect(7,1,b.w-14,1.6);
+    ctx.fillStyle=color;
+    ctx.fillRect(4,b.h-4,(b.w-8)*b.hp/b.maxHp,2);
+    ctx.fillStyle=b.flash?'#261f4b':'white';
+    ctx.font='800 19px Menlo,monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(String(b.hp),b.w/2,b.h/2+1,b.w-5);
+    ctx.restore();
+  }
+
+  function drawOrb(x,y,r,color){
+    var gloss=ctx.createRadialGradient(x-r*.35,y-r*.4,.2,x,y,r);
+    gloss.addColorStop(0,'#fff');gloss.addColorStop(.46,'#fff');gloss.addColorStop(1,color);
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=gloss;ctx.fill();
+  }
+
+  function draw() {
+    var t = performance.now();
+    if (!skyline) skyline=paintSkyline();
+    ctx.drawImage(skyline,0,0,W,H);
+    var hot=state.phase==='shoot'?state.overdrive:state.armed;
+    var glow=hot?'#ff71ba':'#76faff';
+    ctx.save();
+    if(hot) {
+      ctx.strokeStyle='#ff619d';ctx.lineWidth=5;ctx.strokeRect(0,0,W,H);
+    }
+    ctx.font='600 12px Menlo, monospace';ctx.textAlign='center';
+    ctx.fillStyle=hot?'#ff9ccb':'#bdc8eb';
+    ctx.fillText(hot?'◆   O V E R D R I V E   ◆':'—   W A V E   '+String(state.wave).padStart(2,'0')+'   —',W/2,31);
+    var dangerY=TOP_OFFSET+DANGER_ROW*CELL_H;
+    var warning=state.bricks.some(function(b){return b.row>=DANGER_ROW-2});
+    ctx.strokeStyle=warning?'#ff664f':'#ff8a9677';
+    ctx.setLineDash([6,5]);ctx.beginPath();ctx.moveTo(7,dangerY);ctx.lineTo(W-7,dangerY);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=warning?'#ffb19f':'#fca7be';
+    ctx.font='600 10px Menlo,monospace';
+    ctx.fillText('▼   D E F E N S E   ▼',W/2,dangerY+16);
     ctx.restore();
 
     // 激光效果
@@ -1017,68 +1173,41 @@
       ctx.restore();
     });
 
-    // 砖块
-    state.bricks.forEach(function (b) {
-      ctx.save();
-      var col = b.flash > 0 ? '#ffffff' : brickColor(b.hp);
-      drawRoundedRect(b.x, b.y, b.w, b.h, 8);
-      ctx.fillStyle = col;
-      ctx.fill();
-
-      if (b.tough && b.flash <= 0) {
-        ctx.strokeStyle = 'rgba(255, 224, 102, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-
-      // 砖块数字
-      ctx.fillStyle = b.flash > 0 ? '#1d2a2e' : '#ffffff';
-      ctx.font = '700 16px "Avenir Next", "PingFang SC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(b.hp), b.x + b.w / 2, b.y + b.h / 2 + 1);
-      ctx.restore();
-    });
-
-    // 加球道具
-    var pulse = 1 + Math.sin(performance.now() * 0.006) * 0.14;
+    state.bricks.forEach(function (b) { drawPrism(b,t); });
     state.pickups.forEach(function (pk) {
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(pk.x, pk.y, pk.r * pulse, 0, Math.PI * 2);
-      ctx.strokeStyle = '#2ecc71';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(pk.x, pk.y, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#52e5a8';
-      ctx.fill();
+      ctx.strokeStyle='#74ffb9';ctx.lineWidth=2;
+      ctx.beginPath();ctx.arc(pk.x, pk.y, 14 + Math.sin(t*.004)*1.5,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle='#74ffb9';ctx.font='bold 14px Menlo,monospace';ctx.textAlign='center';
+      ctx.fillText('+1',pk.x,pk.y+5);
       ctx.restore();
     });
-
-    // 瞄准线
     drawAimPreview();
-
-    // 发射点底座
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(state.launchX, BOTTOM_LINE, BALL_R + 2, 0, Math.PI * 2);
-    ctx.fillStyle = dark ? '#5cd4c8' : '#1f8f86';
-    ctx.fill();
-    if (state.phase === 'aim') {
-      ctx.fillStyle = dark ? '#d5ecee' : '#1d2a2e';
-      ctx.font = '600 12px "Avenir Next", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('x' + state.ballCount, state.launchX, BOTTOM_LINE + 21);
-    }
+    ctx.translate(state.launchX,BOTTOM_LINE);
+    ctx.strokeStyle=glow;ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(0,0,18,Math.PI*.93,Math.PI*2.07);ctx.stroke();
+    ctx.rotate(isAiming ? aimAngle+Math.PI/2 : 0);
+    ctx.fillStyle=glow;
+    ctx.beginPath();ctx.moveTo(0,-27);ctx.lineTo(5,-15);ctx.lineTo(-5,-15);ctx.fill();
     ctx.restore();
-
-    // 飞行中的弹珠
+    drawOrb(state.launchX,BOTTOM_LINE,10,glow);
+    ctx.save();
+    ctx.fillStyle='#fff';ctx.font='700 13px Menlo,monospace';ctx.textAlign='center';
+    ctx.fillText('×'+state.ballCount,state.launchX,BOTTOM_LINE+23);
+    ctx.restore();
     state.balls.forEach(function (ball) {
-      ctx.beginPath();
-      ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
-      ctx.fillStyle = ball.phantom ? '#74d7ff' : (dark ? '#f7fffd' : '#1d2a2e');
-      ctx.fill();
+      ctx.save();
+      var color=ball.phantom?'#b285ff':glow;
+      ctx.strokeStyle=color;
+      ctx.lineCap='round';
+      if(ball.tail) ball.tail.forEach(function(p,i) {
+        var next=ball.tail[i+1]||ball;
+        ctx.lineWidth=(i+1)*1.3;ctx.globalAlpha=(i+1)*.1;
+        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(next.x,next.y);ctx.stroke();
+      });
+      ctx.restore();
+      drawOrb(ball.x,ball.y,BALL_R,color);
     });
 
     // 粒子
@@ -1184,10 +1313,26 @@
   canvas.addEventListener('pointercancel', finishAim);
 
   // --- HUD 与存档 / 排行榜 ---
+  function updateReactor() {
+    els.chargeTrack.style.setProperty('--level', 100 * state.charge / CHARGE_MAX + '%');
+    els.chargeCount.textContent = state.charge + ' / ' + CHARGE_MAX;
+    els.btnSurge.disabled = state.phase !== 'aim' || state.charge < CHARGE_MAX;
+    els.btnSurge.textContent = state.armed ? '取消超频' : state.phase==='shoot' && state.overdrive ? '超频中' : '启动超频';
+    els.btnSurge.setAttribute('aria-pressed', String(state.armed));
+  }
+
+  els.btnSurge.addEventListener('click',function () {
+    if(state.phase !== 'aim' || state.charge < CHARGE_MAX) return;
+    state.armed = !state.armed;
+    updateReactor();
+    els.hint.textContent = state.armed ? '下一轮伤害 +2，附带十字溅射' : '充能已保留，随时可启动超频';
+  });
+
   function updateHud() {
-    els.meterWave.textContent = '第 ' + state.wave + ' 关';
-    els.meterScore.textContent = '得分 ' + state.score;
-    els.meterBalls.textContent = '弹珠 ' + state.ballCount;
+    updateReactor();
+    els.meterWave.textContent = String(state.wave).padStart(2,'0');
+    els.meterScore.textContent = String(state.score);
+    els.meterBalls.textContent = String(state.ballCount + state.pendingAddBalls);
     els.btnClassic.classList.toggle('active', mode === 'classic');
     els.btnDaily.classList.toggle('active', mode === 'daily');
     els.modeSub.textContent = mode === 'daily'
@@ -1197,11 +1342,11 @@
       ? '今日全服同种子：砖块与强化选项完全一致。'
       : '自由冲分，每 5 回合三选一构筑强化。';
     if (platformMuted) {
-      els.btnSound.textContent = '🔇 平台静音';
+      els.btnSound.textContent = '静音';
       els.btnSound.setAttribute('aria-pressed', 'false');
       els.btnSound.title = '本次为静音进入；需重新打开应用并选择「开启声音」';
     } else {
-      els.btnSound.textContent = soundOn ? '🔊 音效' : '🔇 静音';
+      els.btnSound.textContent = soundOn ? '音效开' : '音效关';
       els.btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
       els.btnSound.title = '音效开关';
     }
@@ -1375,7 +1520,7 @@
 
   els.btnTutorial.addEventListener('click', function () {
     sdk.ui.showTutorial().catch(function () {
-      els.hint.textContent = '拖动瞄准发射弹珠，击碎数字砖块；每 5 关三选一强化！';
+      els.hint.textContent = '拖动瞄准，碰墙充能，满 6 格可超频。每 5 回合选择强化。';
     });
   });
 
@@ -1406,6 +1551,7 @@
     // 存档里的音效偏好不能覆盖平台静音进入
     if (platformMuted) soundOn = false;
     layoutCanvas();
+    if (window.ResizeObserver) new ResizeObserver(layoutCanvas).observe(canvas.parentElement);
     initGame();
     refreshBoard();
     clearInterval(pollTimer);

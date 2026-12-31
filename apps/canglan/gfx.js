@@ -1,5 +1,5 @@
 import * as THREE from './vendor/three.module.min.js';
-import { SPEC } from './logic.js';
+import { SPEC } from './logic.js?v=2.0.0';
 
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
@@ -972,14 +972,14 @@ function buildCarrier() {
 }
 
 function makeOcean() {
-  const geo = new THREE.PlaneGeometry(460, 560, 48, 64);
+  const geo = new THREE.PlaneGeometry(820, 820, 90, 90);
   const mat = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
       {
         uTime: { value: 0 },
-        uDeep: { value: new THREE.Color(0x0b5968) },
-        uShallow: { value: new THREE.Color(0x1aa8ae) },
+        uDeep: { value: new THREE.Color(0x095b85) },
+        uShallow: { value: new THREE.Color(0x22b8c4) },
         uSun: { value: new THREE.Color(0xffe3b0) }
       }
     ]),
@@ -1007,16 +1007,33 @@ function makeOcean() {
       uniform vec3 uDeep;
       uniform vec3 uShallow;
       uniform vec3 uSun;
+      uniform float uTime;
       varying float vH;
       varying vec3 vWorld;
+      float hash21(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+      float ripple(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f*f*(3.0-2.0*f);
+        return mix(mix(hash21(i),hash21(i+vec2(1.,0.)),f.x),
+          mix(hash21(i+vec2(0.,1.)),hash21(i+vec2(1.)),f.x),f.y);
+      }
       void main() {
-        float f = smoothstep(-0.28, 0.46, vH);
-        vec3 col = mix(uDeep, uShallow, f);
-        vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-        float spec = pow(max(dot(n, normalize(vec3(-0.32, 0.86, -0.28))), 0.0), 40.0);
-        col += uSun * spec * 0.62;
-        col += uSun * smoothstep(0.2, 0.5, vH) * 0.18;
+        vec2 uv = vWorld.xz + vec2(0.0, uTime * 10.0);
+        float chop = ripple(uv*vec2(.25,.84) + uTime*.5);
+        float fine = ripple(uv*vec2(.8,2.8)-uTime*.73);
+        float ridge = ripple(uv*.084+chop*.3);
+        float f = smoothstep(-.6,.72,vH*.46+(ridge-.5)*1.3+chop*.25);
+        vec3 col = mix(uDeep,uShallow,f);
+        float foam = smoothstep(.82,.97,chop*.6+fine*.32+ridge*.22);
+        col += vec3(.38,.61,.62) * foam;
+        float reflection = exp(-abs(vWorld.x+vWorld.z*.37-8.0)*.085);
+        col += uSun * reflection * (.08+smoothstep(.62,.89,chop*.68+fine*.32)*.92);
         gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
         #include <fog_fragment>
       }
     `,
@@ -1034,8 +1051,8 @@ function makeSky() {
     side: THREE.BackSide,
     depthWrite: false,
     uniforms: {
-      uTop: { value: new THREE.Color(0x6eb6e4) },
-      uHor: { value: new THREE.Color(0xf6d7b4) },
+      uTop: { value: new THREE.Color(0x489adb) },
+      uHor: { value: new THREE.Color(0xffd1a0) },
       uWarm: { value: new THREE.Color(0xf08a62) }
     },
     vertexShader: `
@@ -1051,11 +1068,13 @@ function makeSky() {
       uniform vec3 uHor;
       uniform vec3 uWarm;
       void main() {
-        float h = normalize(vP).y;
-        vec3 col = mix(uHor, uTop, smoothstep(0.0, 0.58, h));
-        float band = smoothstep(0.12, 0.42, h) * (1.0 - smoothstep(0.42, 0.78, h));
-        col = mix(col, uWarm, band * 0.72);
-        gl_FragColor = vec4(col, 1.0);
+        vec3 ray = normalize(vP);
+        vec3 col = mix(uHor,uTop,smoothstep(-0.02,0.28,ray.y));
+        float light = max(dot(ray,normalize(vec3(-0.37,0.15,1.))),0.);
+        col += uWarm * pow(light,36.)*.6;
+        col += vec3(1.,.95,.76) * smoothstep(.998,.9984,light);
+        gl_FragColor = vec4(col,1.0);
+        #include <colorspace_fragment>
       }
     `
   });
@@ -1093,7 +1112,18 @@ function makeShotMesh(kind) {
     geo = new THREE.SphereGeometry(kind === 'flak' || kind === 'fan' ? 0.36 : 0.28, 8, 6);
     mat = new THREE.MeshBasicMaterial({ color: kind === 'fan' ? 0xff8a3a : 0xff6d5a });
   }
-  return new THREE.Mesh(geo, mat);
+  const shot = new THREE.Mesh(geo, mat);
+  if (kind !== 'pulse' && kind !== 'bomb') {
+    const trail = new THREE.Mesh(new THREE.ConeGeometry(.25, 5, 8),
+      new THREE.MeshBasicMaterial({color:0xff4938,transparent:true,opacity:.67,depthWrite:false}));
+    trail.rotation.x = -Math.PI/2;
+    trail.position.z = -2.5;
+    const alert = new THREE.Mesh(new THREE.RingGeometry(.72,.84,24),
+      new THREE.MeshBasicMaterial({color:0xff492e,side:THREE.DoubleSide,transparent:true,depthWrite:false}));
+    shot.add(trail,alert);
+    shot.userData.alert = alert;
+  }
+  return shot;
 }
 
 function makeBoom(kind) {
@@ -1104,12 +1134,12 @@ function makeBoom(kind) {
     new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1, depthWrite: false })
   );
   group.add(sphere);
-  if (kind === 'splash' || kind === 'boom') {
+  if (kind === 'splash' || kind === 'boom' || kind === 'graze') {
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.35, 0.7, 20),
-      new THREE.MeshBasicMaterial({ color: kind === 'splash' ? 0xe7fff8 : 0xffd0a8, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: kind === 'graze' ? 0x54f9ff : kind === 'splash' ? 0xe7fff8 : 0xffd0a8, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
     );
-    ring.rotation.x = -Math.PI / 2;
+    ring.rotation.x = kind === 'graze' ? 0 : -Math.PI / 2;
     group.add(ring);
     group.userData.ring = ring;
   }
@@ -1125,32 +1155,25 @@ export function createView(canvas) {
     powerPreference: 'high-performance'
   });
   if (!renderer.getContext()) throw new Error('WebGL 不可用');
-  renderer.setClearColor(0xf6d7b4, 1);
+  renderer.setClearColor(0xffd1a0, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
   renderer.shadowMap.enabled = false;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xf6d7b4, 48, 165);
+  scene.fog = new THREE.Fog(0xffd1a0, 48, 165);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 800);
   camera.position.set(6, 18, -18);
 
   scene.add(makeSky());
   const ocean = makeOcean();
   scene.add(ocean);
-  const sun = new THREE.Mesh(
-    new THREE.SphereGeometry(10, 20, 16),
-    new THREE.MeshBasicMaterial({ color: 0xfff3cf })
-  );
-  sun.position.set(90, 46, 150);
-  scene.add(sun);
-
-  scene.add(new THREE.HemisphereLight(0xfff2e4, 0x164554, 0.85));
-  const key = new THREE.DirectionalLight(0xfff6ea, 1.55);
+  scene.add(new THREE.HemisphereLight(0xfff2e4, 0x5d98b9, 1.42));
+  const key = new THREE.DirectionalLight(0xfff6ea, 2.25);
   key.position.set(-28, 48, -36);
   scene.add(key);
-  const fill = new THREE.DirectionalLight(0xb8d8ff, 0.55);
+  const fill = new THREE.DirectionalLight(0xb8d8ff, 1.1);
   fill.position.set(16, 22, 80);
   scene.add(fill);
   const rim = new THREE.DirectionalLight(0xffd8a8, 0.35);
@@ -1160,6 +1183,15 @@ export function createView(canvas) {
   const player = buildAircraft('j20');
   player.scale.setScalar(1.18);
   scene.add(player);
+  const vapor = [-1,1].map(sign => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(18*3),3));
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({color:0xe2faff,transparent:true,opacity:.52}));
+    line.frustumCulled=false;
+    scene.add(line);
+    return { line, sign, points:geometry.attributes.position };
+  });
+  let previousPhase = '';
   const decoy = new THREE.Group();
   decoy.add(new THREE.Mesh(
     new THREE.OctahedronGeometry(0.7, 0),
@@ -1196,7 +1228,19 @@ export function createView(canvas) {
       g.add(rock);
     }
     const sand = new THREE.Mesh(new THREE.SphereGeometry(3.6, 12, 8), phong(0xe6d2a8, { roughness: 0.95, metalness: 0 }));
-    sand.scale.y = 0.26;
+    sand.scale.set(2.1, .29, 1.7);
+    const surf = new THREE.Mesh(new THREE.RingGeometry(7.4, 7.85, 28),
+      new THREE.MeshBasicMaterial({color:0xe4fcff,transparent:true,opacity:.75,side:THREE.DoubleSide}));
+    surf.rotation.x=-Math.PI/2;
+    surf.scale.y=.78;
+    surf.position.y=.42;
+    g.add(surf);
+    const foliage=phong(0x3c7962,{flatShading:true,roughness:.8,metalness:0});
+    for(let n=0;n<9;n++){
+      const tree=new THREE.Mesh(new THREE.ConeGeometry(1.1,3+n%3,6),foliage);
+      tree.position.set(4.6*Math.cos(n*2.4),1.8,4.4*Math.sin(n*2.4));
+      g.add(tree);
+    }
     sand.position.y = 0.15;
     g.add(sand);
     g.position.set((i % 2 === 0 ? -1 : 1) * (36 + (i % 3) * 8), 0, 40 + i * 28);
@@ -1205,11 +1249,14 @@ export function createView(canvas) {
   }
   const clouds = [];
   for (let i = 0; i < 8; i++) {
-    const c = new THREE.Mesh(
-      new THREE.SphereGeometry(4.5, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xfff7f1, transparent: true, opacity: 0.92, depthWrite: false })
-    );
-    c.scale.set(2.4, 0.45, 1.2);
+    const c = new THREE.Group();
+    const mist = new THREE.MeshBasicMaterial({ color: 0xfff8ef, transparent: true, opacity: .68, depthWrite: false });
+    for(let j=0;j<5;j++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(2.0, 10, 6),mist);
+      puff.scale.set(2.2,.6+Math.sin(j*.8)*.75,1);
+      puff.position.set((j-2)*3.2, Math.sin(j*.8), Math.cos(i+j));
+      c.add(puff);
+    }
     c.position.set(-40 + i * 18, 22 + (i % 3) * 3, 30 + (i % 5) * 22);
     scene.add(c);
     clouds.push(c);
@@ -1293,6 +1340,21 @@ export function createView(canvas) {
     } else {
       player.rotation.set(p.pitch * 0.2, -p.bank * 0.22, -p.bank * 0.62);
     }
+    vapor.forEach(({line,sign,points})=>{
+      const a=points.array;
+      _z.set(3.05*sign,0,-1.78).applyQuaternion(player.quaternion).multiplyScalar(player.scale.x).add(player.position);
+      if(previousPhase!==game.phase) {
+        for(let i=0;i<points.count;i++)points.setXYZ(i,_z.x,_z.y,_z.z-i*.6);
+      } else if (simulating) {
+        a.copyWithin(3,0,a.length-3);
+        for(let j=5;j<a.length;j+=3)a[j]-=Math.min(.9,dt*32);
+        points.setXYZ(0,_z.x,_z.y,_z.z);
+      }
+      line.material.opacity=game.surge > 0 ? .92 : .42;
+      line.material.color.setHex(game.surge>0?0x65fffd:0xe7ffff);
+      line.visible=!reduced && game.stealthT<=0;
+      points.needsUpdate=true;
+    });
     const stealth = game.stealthT > 0;
     const blink = game.invuln > 0 && Math.sin(clock * 40) > 0;
     player.visible = !blink;
@@ -1394,6 +1456,12 @@ export function createView(canvas) {
       const mesh = poolGet(shotPools, shotCursor, kind, makeShotMesh);
       mesh.position.set(s.x, s.y, s.z);
       aimObject(mesh, s.vx, s.vy, s.vz);
+      const alert = mesh.userData.alert;
+      if(alert){
+        alert.visible=s.z>0 && s.z<36;
+        alert.scale.setScalar(1.35+Math.sin(clock*14)*.22);
+        alert.material.opacity=.55+Math.sin(clock*14)*.32;
+      }
     }
     poolHide(shotPools, shotCursor);
 
@@ -1424,16 +1492,26 @@ export function createView(canvas) {
     });
 
     const shake = reduced ? 0 : game.shake || 0;
-    const side = game.phase === 'title' ? 7.2 : 5.2;
-    _cam.set(p.x * 0.28 + side, p.y + 5.6 + bob, -12.6);
-    _look.set(p.x * 0.5, p.y * 0.2 + 1.5, 20);
+    const narrow = camera.aspect < 1;
+    const distance = narrow ? 19.5 / Math.max(.45, camera.aspect) : 19.5;
+    if (game.phase==='title') {
+      const framing = narrow ? 1.15 / Math.max(.43,camera.aspect) : 1;
+      _cam.set(8.7*framing, p.y+5.1*framing+bob, -10.4*framing);
+      _look.set(narrow ? 0 : 2.5, p.y-(narrow?2.4:1.1)*framing, 0);
+    } else {
+      // 竖屏拉远追随，侧移至边界时仍让机体和落点同屏。
+      _cam.set(narrow ? p.x*.97+.2 : p.x*.91+1.4,p.y+distance*.43,-distance);
+      _look.set(p.x*(narrow ? .91 : .68),p.y*.5+1.8,22);
+    }
     if (shake > 0) {
       _cam.x += Math.sin(clock * 46) * shake * 0.42;
       _cam.y += Math.cos(clock * 37) * shake * 0.28;
     }
     const blend = 1 - Math.exp(-3.4 * Math.max(0.001, dt));
-    camera.position.lerp(_cam, game.phase === 'title' ? 0.08 : blend);
-    _lookCur.lerp(_look, blend);
+    const cut = previousPhase === '' || previousPhase === 'title' && game.phase !== 'title';
+    camera.position.lerp(_cam,cut?1:blend);
+    _lookCur.lerp(_look,cut?1:blend);
+    previousPhase = game.phase;
     camera.lookAt(_lookCur);
     if (cameraLock) {
       camera.position.set(cameraLock[0], cameraLock[1], cameraLock[2]);

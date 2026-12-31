@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>折线</title>
-  <link rel="stylesheet" href="style.css?v=3.0.0">
+  <link rel="stylesheet" href="style.css?v=4.0.0">
 </head>
 <body>
   <div class="app" id="app">
     <header class="top">
       <div class="titles">
-        <h1>折线</h1>
+        <h1>折线 <small>星图集</small></h1>
         <p id="levelName" class="sub">准备中…</p>
       </div>
       <div class="meters" aria-live="polite">
@@ -19,21 +19,34 @@
         <span id="meterStars" title="通关评星">☆☆☆</span>
         <span id="meterUndo">撤销 0</span>
         <span id="meterTime">0:00</span>
-        <span id="meterDiff">折线·一般</span>
+        <span id="meterDiff">星图·一般</span>
+        <button type="button" id="btnMute">音效</button>
       </div>
     </header>
 
     <div class="main">
       <section class="stage" aria-label="折线盘面">
-        <canvas id="board" width="640" height="640" role="img" aria-label="三种玩法：折线、描边、填格"></canvas>
+        <div class="atlas"><canvas id="board" width="640" height="640" role="img" aria-label="星图、折线、描边、填格"></canvas></div>
         <p id="hint" class="hint" role="status">点选圆点开始</p>
+        <div class="actions">
+          <button type="button" id="btnUndo">↶ 撤销</button>
+          <button type="button" id="btnClear">重来</button>
+          <button type="button" id="btnTutorial">教程</button>
+          <button type="button" id="btnSubmit" disabled>提交成绩</button>
+        </div>
+        <div id="winBanner" class="win hidden" role="status">
+          <strong id="winStars">★★★</strong>
+          <span id="winDetail"></span>
+          <button type="button" id="btnWinNext" class="win-next">下一关</button>
+        </div>
       </section>
 
       <aside class="side" aria-label="进度与排行榜">
         <div class="panel">
           <h2>玩法</h2>
           <div class="mode-row" role="group" aria-label="玩法">
-            <button type="button" id="btnRuleFree" class="chip active">折线</button>
+            <button type="button" id="btnRuleStars" class="chip active">星图</button>
+            <button type="button" id="btnRuleFree" class="chip">折线</button>
             <button type="button" id="btnRuleEuler" class="chip">描边</button>
             <button type="button" id="btnRuleGrid" class="chip">填格</button>
           </div>
@@ -48,29 +61,19 @@
           </div>
           <div class="level-nav">
             <button type="button" id="btnPrev" aria-label="上一关">上一关</button>
-            <span id="levelIndex">1 / 64</span>
+            <span id="levelIndex">1 / 8</span>
             <button type="button" id="btnNext" aria-label="下一关">下一关</button>
           </div>
-          <p class="muted tight" id="levelPoolHint">三玩法分榜；每日各 3 题。</p>
+          <p class="muted tight" id="levelPoolHint">四玩法分榜；每日各 3 题。</p>
         </div>
 
         <div class="panel">
-          <h2>自动</h2>
+          <h2>偏好</h2>
           <div class="mode-row" role="group" aria-label="自动选项">
             <button type="button" id="btnAutoNext" class="chip" aria-pressed="false">自动下一关</button>
             <button type="button" id="btnAutoSubmit" class="chip" aria-pressed="false">自动提交</button>
           </div>
           <p class="muted tight">通关后自动提交（需登录）并跳下一关。</p>
-        </div>
-
-        <div class="panel">
-          <h2>操作</h2>
-          <div class="actions">
-            <button type="button" id="btnUndo">撤销一步</button>
-            <button type="button" id="btnClear">重来</button>
-            <button type="button" id="btnSubmit" disabled>提交成绩</button>
-            <button type="button" id="btnTutorial">教程</button>
-          </div>
         </div>
 
         <div class="panel board-panel">
@@ -85,13 +88,8 @@
       </aside>
     </div>
 
-    <div id="winBanner" class="win hidden" role="status">
-      <strong id="winStars">★★★</strong>
-      <span id="winDetail"></span>
-      <button type="button" id="btnWinNext" class="win-next">下一关</button>
-    </div>
   </div>
   <script src="/sdk/v1/yiqiwan.js?v=1.13.0"></script>
-  <script src="app.js?v=3.0.0"></script>
+  <script src="app.js?v=4.0.0"></script>
 </body>
 </html>

@@ -75,6 +75,8 @@
 
   var els = {
     modeSub: document.getElementById('modeSub'),
+    preview: document.getElementById('preview'),
+    reward: document.getElementById('reward'),
     modeDesc: document.getElementById('modeDesc'),
     meterLeft: document.getElementById('meterLeft'),
     meterScore: document.getElementById('meterScore'),
@@ -283,8 +285,11 @@
       var t = (ly + hh) / (2 * hh); // 0 在顶部，1 在底部
       return Math.abs(lx) <= hw * t;
     }
-    // rect 或 pill
-    return Math.abs(lx) <= (pl.w / 2 + margin) && Math.abs(ly) <= (pl.h / 2 + margin);
+    // Use the same rounded silhouette for hit testing as for drawing.
+    var radius = pl.shape === 'pill' ? Math.min(pl.w, pl.h) / 2 : 16;
+    var dx = Math.max(0, Math.abs(lx) - pl.w / 2 + radius);
+    var dy = Math.max(0, Math.abs(ly) - pl.h / 2 + radius);
+    return Math.hypot(dx,dy) <= radius + margin;
   }
 
   function pointHitsPlate(pl, wx, wy, margin) {
@@ -337,10 +342,10 @@
       // 热身：经典对称造型（简单可到第2关；地狱无热身）
       colorCount = Math.max(2, 3 + Math.min(0, diff.colorBoost));
       plates.push(
-        makePlateObj('p0', 0, 'rect', 220, 410, 240, 120, 1, [[-82, -32], [82, -32], [0, 32]]),
-        makePlateObj('p1', 1, 'circle', 165, 360, 130, 130, 0, [[-34, 0], [34, 0]]),
-        makePlateObj('p2', 2, 'circle', 275, 360, 130, 130, 2 % colorCount, [[-34, 0], [34, 0]]),
-        makePlateObj('p3', 3, 'pill', 220, 315, 210, 56, Math.min(3, colorCount - 1), [[-74, 0], [74, 0]])
+        makePlateObj('p0', 0, 'rect', 220, 456, 308, 192, 1, [[-113, -44], [113, -44], [0, 51]]),
+        makePlateObj('p1', 1, 'circle', 142, 376, 184, 184, 0, [[-48, 0], [48, 0]]),
+        makePlateObj('p2', 2, 'circle', 298, 376, 184, 184, 2 % colorCount, [[-48, 0], [48, 0]]),
+        makePlateObj('p3', 3, 'pill', 220, 278, 272, 82, 3, [[-93, 0], [93, 0]])
       );
       if (diff.id === 'easy' && levelNum === 1) {
         plates.pop(); // 简单第1关再少一块板
@@ -416,12 +421,27 @@
       });
     });
 
-    while (specs.length % 3 !== 0) {
-      var topPl = plates[plates.length - 1];
-      // 在顶层板安全位置补一颗
-      var extraLx = specs.length % 2 === 0 ? 0 : 22;
-      var extraLy = specs.length % 2 === 0 ? 12 : -12;
-      specs.push({ pl: topPl, lx: extraLx, ly: extraLy, x: topPl.cx + extraLx, y: topPl.cy + extraLy });
+    // Keep every extra pin far enough from existing heads on the same plate.
+    // All stock layouts have at least two clear sockets on separate plates.
+    for (var pi=plates.length-1; pi>=0 && specs.length%3; pi--) {
+      var host=plates[pi];
+      var candidates=[[0,0],[0,host.h*.12],[host.w*.18,0],[-host.w*.18,0],[0,-host.h*.18],[0,host.h*.18]];
+      var pt=candidates.find(function(c){
+        return pointInPlateLocal(host,c[0],c[1],-18) && host.screwLocalPts.every(function(pin){
+          return Math.hypot(pin[0]-c[0],pin[1]-c[1])>=36;
+        });
+      });
+      if (!pt) continue;
+      host.screwLocalPts.push(pt);
+      specs.push({pl:host,x:host.cx+pt[0],y:host.cy+pt[1]});
+    }
+    // Extremely dense layouts with no spare sockets lose one pin per plate.
+    for (var n=0; n<plates.length && specs.length%3; n++) {
+      var donor=plates[n];
+      if (donor.screwLocalPts.length<=2) continue;
+      var index=specs.findIndex(function(s){return s.pl===donor;});
+      donor.screwLocalPts.shift();
+      specs.splice(index,1);
     }
 
     // 分配颜色：保证每种颜色总数严格为 3 的倍数
@@ -495,6 +515,9 @@
       rng: gen.rng,
       plates: gen.plates,
       screws: gen.screws,
+      queueColor: null,
+      streak: 0,
+      orderPoints: 0,
       boxes: [],      // 顶部收纳盒，最多 4 个槽位
       unlockedBoxes: diff.unlockedBoxes,
       maxBoxSlots: 4,
@@ -529,7 +552,7 @@
     els.btnSubmit.disabled = true;
     updateHud();
     els.hint.textContent = lv <= diff.warmupUntil
-      ? (diff.label + '热身：点击亮起的螺丝，感受板子单点下垂摆动！')
+      ? '拧下金边板的螺丝，三颗同色装满一盒。'
       : '点击亮起的螺丝拧下，凑齐 3 颗同色打包消除！';
   }
 
@@ -556,9 +579,7 @@
     state.dock.forEach(function (c) {
       if (c !== null) counts[c] = (counts[c] || 0) + 1;
     });
-    state.flying.forEach(function (f) {
-      if (f.toDock) counts[f.colorIdx] = (counts[f.colorIdx] || 0) + 1;
-    });
+    // A flying dock screw already occupies its destination.
     state.boxes.forEach(function (b) {
       var need = 3 - b.reserved;
       counts[b.colorIdx] = Math.max(0, (counts[b.colorIdx] || 0) - need);
@@ -572,11 +593,7 @@
     Object.keys(counts).forEach(function (k) {
       if (counts[k] >= 3) candidates.push(Number(k));
     });
-    if (!candidates.length) {
-      Object.keys(counts).forEach(function (k) {
-        if (counts[k] > 0) candidates.push(Number(k));
-      });
-    }
+
     if (!candidates.length) return null;
 
     // 优先匹配暂存槽里堆积最多的颜色，其次匹配场上已露出的颜色
@@ -625,7 +642,8 @@
 
   function refillBoxes() {
     while (state.boxes.length < state.unlockedBoxes) {
-      var col = pickNextBoxColor();
+      var col = state.queueColor !== null ? state.queueColor : pickNextBoxColor();
+      state.queueColor = null;
       if (col === null) break;
       state.boxes.push({
         id: 'bx_' + Math.random().toString(36).slice(2, 7),
@@ -636,6 +654,7 @@
       });
     }
     pullFromDockToBoxes();
+    if (state.queueColor === null) state.queueColor = pickNextBoxColor();
   }
 
   function findAvailableBox(colorIdx) {
@@ -676,6 +695,18 @@
   }
 
   // --- 关键：拆掉螺丝后更新亚克力板的真实物理状态（固定 -> 单点摆动 -> 自由落体） ---
+  function targetPlate() {
+    for (var i=state.plates.length-1;i>=0;i--) {
+      var pl=state.plates[i];
+      if (pl.state==='fixed' || pl.state==='swing') return pl;
+    }
+    return null;
+  }
+
+  function orderReward() {
+    return Math.round(Math.min(5,state.streak+1)*30*state.scoreMul);
+  }
+
   function updatePlatePhysicsState(plateId) {
     var pl = null;
     for (var i = 0; i < state.plates.length; i++) {
@@ -707,19 +738,30 @@
       sfxSwing();
     } else if (leftScrews.length === 0) {
       // 所有螺丝拆空！自由落体飞出屏幕
+      var reward = pl===targetPlate() ? orderReward() : 0;
+      state.streak = reward ? state.streak+1 : 0;
+      state.orderPoints += reward;
+      state.score += reward;
+      if (reward) {
+        spawnBurst(pl.cx,pl.cy,'#ffce65',18);
+        els.hint.textContent = '顺序连拆 ×' + state.streak + '，额外 +' + reward + ' 分！';
+      } else {
+        els.hint.textContent = '连拆中断。优先卸下金边顶板，再攒加分。';
+      }
       pl.state = 'falling';
       pl.vy = -70;
       pl.vx = (state.rng() - 0.5) * 110;
       pl.vrot = pl.angVel || ((state.rng() - 0.5) * 4.5);
       addScore(60);
       sfxDrop();
-      spawnFloat(pl.cx, pl.cy, '拆板 +' + Math.round(60 * (state.scoreMul || 1)), '#ffe799');
+      spawnFloat(pl.cx, pl.cy, (reward ? '连拆 +' : '拆板 +') + (reward + Math.round(60*state.scoreMul)), '#ffe799');
     }
   }
 
   function shatterPlate(pl) {
     if (!pl || pl.state === 'removed' || pl.state === 'falling') return;
     pl.state = 'removed';
+    state.streak = 0;
     addScore(40);
     sfxShatter();
     var col = COLORS[pl.colorIdx];
@@ -797,6 +839,7 @@
       }
     }
     checkWinOrLose();
+    updateHud();
   }
 
   function packBox(idx) {
@@ -872,6 +915,7 @@
     els.modalTitle.textContent = won ? '🎉 完美拆解！' : '😅 临时孔位爆满';
     els.modalSummary.textContent =
       '难度：' + diffLabel + ' · 本关得分：' + state.score + ' · 用时：' + formatTime(state.elapsedSec) +
+      ' · 连拆奖励 ' + state.orderPoints + ' 分' +
       (won ? ' · 所有机械亚克力板已全部清空！' : ' · 可以善用「砸碎板」「开新盒」「磁吸」道具破局。');
 
     els.btnModalPrimary.textContent = won ? (mode === 'daily' ? '再刷一次' : '下一关') : '再试一次';
@@ -1089,123 +1133,91 @@
     }
   }
 
-  function drawScrew(x, y, colorIdx, blocked, spinAngle, scale) {
-    var col = COLORS[colorIdx];
+  function circle(x,y,r,color) {
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
+  }
+
+  function lacquer(x,y,w,h,r,top,bottom) {
+    var paint=ctx.createLinearGradient(x,y,x,y+h);
+    paint.addColorStop(0,top); paint.addColorStop(1,bottom);
+    roundRectPath(x,y,w,h,r);
+    ctx.fillStyle=paint;ctx.fill();
+  }
+
+  function drawScrew(x,y,colorIdx,blocked,spinAngle,scale) {
+    var col=COLORS[colorIdx];
     ctx.save();
-    ctx.translate(x, y);
-    if (scale) ctx.scale(scale, scale);
-    if (spinAngle) ctx.rotate(spinAngle);
-    if (blocked) ctx.globalAlpha = 0.42;
-
-    // 底部阴影
-    ctx.beginPath();
-    ctx.arc(0, 2.5, SCREW_R, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.32)';
-    ctx.fill();
-
-    // 立体球面渐变
-    var grad = ctx.createRadialGradient(-4, -5, 2, 0, 0, SCREW_R);
-    grad.addColorStop(0, col.rim);
-    grad.addColorStop(0.45, col.fill);
-    grad.addColorStop(1, col.dark);
-
-    ctx.beginPath();
-    ctx.arc(0, 0, SCREW_R, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = blocked ? 'rgba(255,255,255,0.25)' : 'rgba(255,255,255,0.75)';
-    ctx.stroke();
-
-    // 十字金属凹槽
-    ctx.strokeStyle = 'rgba(15, 20, 28, 0.62)';
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-5.8, 0); ctx.lineTo(5.8, 0);
-    ctx.moveTo(0, -5.8); ctx.lineTo(0, 5.8);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(-5.2, -1.2); ctx.lineTo(5.2, -1.2);
-    ctx.stroke();
-
+    ctx.translate(x,y);ctx.scale(scale,scale);ctx.rotate(spinAngle);
+    if(blocked)ctx.globalAlpha=.43;
+    circle(0,3,18,'#09101c9e');
+    lacquer(-17,-17,34,34,17,'#ffffed','#476579');
+    circle(0,0,15.2,'#172439');
+    lacquer(-14,-14,28,28,14,col.rim,col.dark);
+    circle(0,0,11.8,col.fill);
+    ctx.beginPath();ctx.arc(0,0,12.8,3.58,5.31);
+    ctx.lineWidth=1.8;ctx.strokeStyle='#ffffffc9';ctx.stroke();
+    ctx.lineCap='round';
+    // Recessed drive, with a thin specular ridge below.
+    [1.4,0].forEach(function(offset){
+      ctx.beginPath();ctx.moveTo(0,-6+offset);ctx.lineTo(0,6+offset);
+      ctx.moveTo(-6,offset);ctx.lineTo(6,offset);
+      ctx.lineWidth=4.3;ctx.strokeStyle=offset ? col.rim : '#122339d9';ctx.stroke();
+    });
     ctx.restore();
   }
 
-  function drawBoxVisual(x, y, w, h, colorIdx, filledCount, lidProgress) {
-    var dark = document.documentElement.dataset.theme === 'dark';
-    var col = COLORS[colorIdx];
+  function drawBoxVisual(x,y,w,h,colorIdx,filledCount,lidProgress) {
+    var col=COLORS[colorIdx];
     ctx.save();
-    ctx.translate(x, y);
+    ctx.translate(x,y);
+    lacquer(0,3,w,h,12,col.rim,col.dark);
+    lacquer(0,0,w,h-2,12,col.rim,col.fill);
+    lacquer(4,26,w-8,h-32,8,col.dark,col.fill);
+    ctx.font='bold 15px "PingFang SC",sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillStyle='#142031';ctx.fillText(col.name,w/2,14);
+    for(var k=0;k<3;k++){
+      var hx=18+k*(w-36)/2, hy=h*.62;
+      circle(hx,hy+1,13,col.rim);circle(hx,hy,13,col.dark);circle(hx,hy-1,11,'#17283c');
+      if(k<filledCount)drawScrew(hx,hy,colorIdx,false,0,.73);
+    }
+    if(lidProgress>0) {
+      lacquer(0,0,w,h*lidProgress,11,col.rim,col.fill);
+      if(lidProgress>.8){ctx.fillStyle='#fff';ctx.font='bold 24px sans-serif';ctx.fillText('✓',w/2,h/2);}
+    }
+    ctx.restore();
+  }
 
-    // 盒身
-    roundRectPath(0, 0, w, h, 14);
-    ctx.fillStyle = dark ? '#1d2936' : '#ffffff';
-    ctx.fill();
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = col.fill;
+  function workbench() {
+    lacquer(0,0,W,H,0,'#1b3042','#37576e');
+    lacquer(7,175,W-14,H-183,16,'#173344','#13283a');
+    ctx.save();
+    ctx.strokeStyle='#9ccfeb1f';ctx.lineWidth=1;
+    ctx.beginPath();
+    for(var x=28;x<W-14;x+=24){ctx.moveTo(x,181);ctx.lineTo(x,H-12);}
+    for(var y=190;y<H-23;y+=24){ctx.moveTo(11,y);ctx.lineTo(W-11,y);}
     ctx.stroke();
-
-    // 顶部色彩顶盖条
-    roundRectPath(6, 5, w - 12, 13, 6);
-    ctx.fillStyle = col.fill;
-    ctx.fill();
-
-    // 3 个螺孔
-    for (var k = 0; k < 3; k++) {
-      var pad = 18;
-      var step = (w - pad * 2) / 2;
-      var hx = pad + k * step;
-      var hy = h * 0.62;
-      ctx.beginPath();
-      ctx.arc(hx, hy, 11.5, 0, Math.PI * 2);
-      ctx.fillStyle = dark ? 'rgba(0,0,0,0.45)' : 'rgba(20,34,52,0.1)';
-      ctx.fill();
-      if (k < filledCount) {
-        drawScrew(hx, hy, colorIdx, false, 0, 0.8);
-      }
+    for(var j=0;j<3;j++) {
+      ctx.beginPath();ctx.arc(220,406,70+56*j,0,Math.PI*2);
+      ctx.lineWidth=1.5;ctx.setLineDash(j===2?[3,6]:[]);ctx.stroke();
     }
-
-    // 合盖打包膜
-    if (lidProgress > 0) {
-      roundRectPath(0, 0, w, h * Math.min(1, lidProgress), 14);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    ctx.setLineDash([]);
+    for(x=28;x<W-14;x+=48)for(y=190;y<H-14;y+=48) {
+      circle(x,y,2.2,'#99d0df42');circle(x,y-1,1.6,'#0c2639');
     }
+    ctx.font='bold 13px Menlo,monospace';ctx.fillStyle='#8fb1bf';ctx.textAlign='center';
+    ctx.fillText('NO. '+String(state.level).padStart(2,'0')+'   /   '+state.streak+' 连拆',220,612);
+    [26,W-26].forEach(function(x){
+      [195,611].forEach(function(y) {
+        circle(x,y,9,'#0b1b2a');lacquer(x-7,y-7,14,14,7,'#819cad','#476277');
+        ctx.beginPath();ctx.moveTo(x-3,y+3);ctx.lineTo(x+3,y-3);
+        ctx.strokeStyle='#142c3f';ctx.lineWidth=2;ctx.stroke();
+      });
+    });
     ctx.restore();
   }
 
   function draw() {
-    var dark = document.documentElement.dataset.theme === 'dark';
-
-    // 工作台底色
-    var bg = ctx.createLinearGradient(0, 0, 0, H);
-    if (dark) {
-      bg.addColorStop(0, '#161f2a');
-      bg.addColorStop(1, '#0e151d');
-    } else {
-      bg.addColorStop(0, '#edf3f8');
-      bg.addColorStop(1, '#d6e2ee');
-    }
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-
-    // 洞洞板金属孔点阵
-    ctx.fillStyle = dark ? 'rgba(255,255,255,0.045)' : 'rgba(25,40,58,0.075)';
-    for (var gy = PLAY_TOP; gy < PLAY_BOTTOM; gy += 24) {
-      for (var gx = 24; gx < W - 16; gx += 24) {
-        ctx.beginPath();
-        ctx.arc(gx, gy, 2.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
+    workbench();
     // 1. 顶部 4 个收纳盒位（活跃盒 + 带锁空位）
     for (var s = 0; s < state.maxBoxSlots; s++) {
       var sr = boxSlotRect(s);
@@ -1216,14 +1228,14 @@
       } else if (s < state.unlockedBoxes) {
         // 已解锁但暂时无色可补
         roundRectPath(sr.x, sr.y, sr.w, sr.h, 14);
-        ctx.fillStyle = dark ? 'rgba(255,255,255,0.03)' : 'rgba(25,40,58,0.05)';
+        ctx.fillStyle = '#ffffff08';
         ctx.fill();
       } else {
         // 带锁盒位
         roundRectPath(sr.x, sr.y, sr.w, sr.h, 14);
-        ctx.fillStyle = dark ? 'rgba(255,255,255,0.04)' : 'rgba(25,40,58,0.06)';
+        ctx.fillStyle = '#102638';
         ctx.fill();
-        ctx.strokeStyle = dark ? 'rgba(255,255,255,0.12)' : 'rgba(25,40,58,0.14)';
+        ctx.strokeStyle = '#7290a4';
         ctx.setLineDash([4, 4]);
         ctx.lineWidth = 1.5;
         ctx.stroke();
@@ -1231,9 +1243,13 @@
         ctx.font = '18px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🔒', sr.x + sr.w / 2, sr.y + sr.h / 2 - 6);
-        ctx.fillStyle = dark ? '#7e93a8' : '#64768a';
-        ctx.font = '600 10px "PingFang SC", sans-serif';
+        var lockX=sr.x+sr.w/2;
+        ctx.beginPath();ctx.arc(lockX,sr.y+24,8,Math.PI,Math.PI*2);
+        ctx.lineWidth=3;ctx.strokeStyle='#8da9ba';ctx.stroke();
+        lacquer(lockX-11,sr.y+23,22,17,4,'#c3d4e1','#6b8fa6');
+        circle(lockX,sr.y+31,2.5,'#142838');
+        ctx.fillStyle = '#9cb6c5';
+        ctx.font = '600 14px "PingFang SC", sans-serif';
         ctx.fillText('开新盒', sr.x + sr.w / 2, sr.y + sr.h / 2 + 17);
       }
     }
@@ -1250,15 +1266,15 @@
 
     // 2. 下方暂存孔位槽
     roundRectPath(14, DOCK_Y, W - 28, DOCK_H, 14);
-    ctx.fillStyle = dark ? 'rgba(0,0,0,0.34)' : 'rgba(25,40,58,0.075)';
+    ctx.fillStyle = '#122736';
     ctx.fill();
     for (var d = 0; d < state.dockSize; d++) {
       var dp = dockHolePos(d);
       ctx.beginPath();
       ctx.arc(dp.x, dp.y, 16, 0, Math.PI * 2);
-      ctx.fillStyle = dark ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.82)';
+      ctx.fillStyle = '#0a1d2a';
       ctx.fill();
-      ctx.strokeStyle = dark ? 'rgba(255,255,255,0.16)' : 'rgba(25,40,58,0.16)';
+      ctx.strokeStyle = '#678493';
       ctx.lineWidth = 1.6;
       ctx.stroke();
 
@@ -1277,13 +1293,23 @@
       ctx.translate(pl.cx, pl.cy);
       ctx.rotate(pl.rot);
 
+      // Machined edge just below the transparent face.
+      ctx.save();
+      ctx.translate(0,6);
+      tracePlatePath(pl);
+      ctx.strokeStyle=col.dark;ctx.lineWidth=5;ctx.stroke();
+      ctx.restore();
+
       // 立体投影
       ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
       ctx.shadowBlur = 14;
       ctx.shadowOffsetY = 6;
 
       tracePlatePath(pl);
-      ctx.fillStyle = col.plate;
+      var glass = ctx.createLinearGradient(0,-pl.h/2,0,pl.h/2);
+      glass.addColorStop(0,col.rim+'c2');glass.addColorStop(.26,col.fill+'8e');
+      glass.addColorStop(.75,col.plate);glass.addColorStop(1,col.fill+'a6');
+      ctx.fillStyle = glass;
       ctx.fill();
       ctx.shadowBlur = 0;
       ctx.shadowOffsetY = 0;
@@ -1300,9 +1326,21 @@
 
       // 玻璃厚边框
       tracePlatePath(pl);
-      ctx.lineWidth = state.hammerMode ? 3.2 : 2.2;
-      ctx.strokeStyle = state.hammerMode ? '#ffe066' : col.stroke;
+      var target=pl===targetPlate();
+      ctx.lineWidth=target || state.hammerMode ? 4.5 : 2.6;
+      ctx.strokeStyle=target || state.hammerMode ? '#ffe089' : col.stroke;
+      if (target) {ctx.shadowColor='#ffc155';ctx.shadowBlur=8+4*Math.sin(performance.now()*.004);}
       ctx.stroke();
+      ctx.shadowBlur=0;
+      ctx.save();
+      ctx.scale(1-10/pl.w,1-10/pl.h);tracePlatePath(pl);
+      ctx.lineWidth=1.5;ctx.strokeStyle='#ffffff77';ctx.stroke();ctx.restore();
+      if(target && pl.state==='fixed') {
+        ctx.save();
+        ctx.translate(0,-pl.h/2 - 15 + 3*Math.sin(performance.now()*.004));
+        ctx.beginPath();ctx.moveTo(-9,-6);ctx.lineTo(9,-6);ctx.lineTo(0,5);ctx.closePath();
+        ctx.fillStyle='#ffe68a';ctx.fill();ctx.restore();
+      }
 
       // 螺丝孔金属铆钉环
       pl.screwLocalPts.forEach(function (pt) {
@@ -1378,8 +1416,10 @@
       ctx.save();
       ctx.globalAlpha = Math.max(0, fl.life / 0.9);
       ctx.fillStyle = fl.color;
-      ctx.font = '700 14px "Avenir Next", "PingFang SC", sans-serif';
+      ctx.strokeStyle='#102334';ctx.lineWidth=4;
+      ctx.font = '700 17px "Avenir Next", "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
+      ctx.strokeText(fl.text, fl.x, fl.y);
       ctx.fillText(fl.text, fl.x, fl.y);
       ctx.restore();
     });
@@ -1398,7 +1438,7 @@
 
   // --- 点击交互 ---
   canvas.addEventListener('pointerdown', function (ev) {
-    if (ev.button || state.ended) return;
+    if (ev.button || paused || state.ended || !state.screws) return;
     ensureAudio();
     var rect = canvas.getBoundingClientRect();
     var lx = (ev.clientX - rect.left) / viewScale;
@@ -1432,13 +1472,12 @@
     }
 
     // 找命中的螺丝（高层优先）
-    var hit = null;
+    var hit = null, distance = Math.max(SCREW_R + 7, 22/viewScale);
     for (var i = state.screws.length - 1; i >= 0; i--) {
       var sc = state.screws[i];
       if (sc.removed) continue;
-      if (Math.hypot(lx - sc.x, ly - sc.y) <= SCREW_R + 7) {
-        if (!hit || sc.layer > hit.layer) hit = sc;
-      }
+      var dist=Math.hypot(lx-sc.x,ly-sc.y);
+      if(dist<distance){ distance=dist; hit=sc; }
     }
     if (hit) onClickScrew(hit);
   });
@@ -1451,7 +1490,7 @@
     viewScale = scale;
     var cssW = Math.floor(W * scale);
     var cssH = Math.floor(H * scale);
-    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    dpr = Math.max(1/scale, Math.min(window.devicePixelRatio || 1, 2.5));
     canvas.style.width = cssW + 'px';
     canvas.style.height = cssH + 'px';
     canvas.width = Math.round(cssW * dpr);
@@ -1468,6 +1507,10 @@
   function updateHud() {
     var diff = currentDiff();
     var left = state.screws.filter(function (s) { return !s.removed; }).length;
+    var next=COLORS[state.queueColor];
+    els.preview.textContent = next ? '● ' + next.name : '已齐';
+    els.preview.style.color = next ? next.rim : '';
+    els.reward.textContent = targetPlate() ? '+' + orderReward() + ' 分' : '已拆完';
     els.meterLeft.textContent = '剩余 ' + left + ' 颗';
     els.meterScore.textContent = '得分 ' + state.score;
     els.modeSub.textContent = mode === 'daily'
@@ -1494,11 +1537,11 @@
     els.btnDiffComplex.classList.toggle('active', difficulty === 'complex');
     els.btnDiffHell.classList.toggle('active', difficulty === 'hell');
     if (platformMuted) {
-      els.btnSound.textContent = '🔇';
+      els.btnSound.textContent = '静音';
       els.btnSound.setAttribute('aria-pressed', 'false');
       els.btnSound.title = '本次为静音进入；需重新打开应用并选择「开启声音」';
     } else {
-      els.btnSound.textContent = soundOn ? '🔊' : '🔇';
+      els.btnSound.textContent = soundOn ? '音效' : '静音';
       els.btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
       els.btnSound.title = '音效开关';
     }
@@ -1508,9 +1551,10 @@
 
   function currentBoardId() {
     var d = difficulty;
-    return mode === 'daily'
-      ? (BOARD_ID_DAILY + d + '-' + todayKey())
-      : (BOARD_ID_CAMPAIGN + d);
+    if (mode !== 'daily') return BOARD_ID_CAMPAIGN + d;
+    // Compact only the 33-character complex daily ID. Other rankings stay intact.
+    var day = d === 'complex' ? todayKey().replace(/-/g, '') : todayKey();
+    return BOARD_ID_DAILY + d + '-' + day;
   }
 
   async function persistProgress() {
@@ -1710,8 +1754,17 @@
     sdk.on('themechange', function (theme) {
       document.documentElement.dataset.theme = theme;
     });
-    sdk.on('pause', function () { paused = true; });
-    sdk.on('resume', function () { paused = false; lastTs = 0; });
+    var pausedAt = 0, platformPaused = false;
+    function syncPause() {
+      var next=platformPaused || document.hidden;
+      if (next===paused) return;
+      paused=next;
+      if(paused) pausedAt=performance.now();
+      else { state.startedAt+=performance.now()-pausedAt; lastTs=0; }
+    }
+    document.addEventListener('visibilitychange',syncPause);
+    sdk.on('pause', function () { platformPaused=true; syncPause(); });
+    sdk.on('resume', function () { platformPaused=false; syncPause(); });
     if (sdk.ui && sdk.ui.onViewportChange) {
       sdk.ui.onViewportChange(layoutCanvas);
     } else {

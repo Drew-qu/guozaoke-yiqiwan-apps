@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>一亩三分地</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <button type="button" id="btnHome" class="icon-btn" title="返回一起玩" aria-label="返回一起玩"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></button>
+      <div class="brand-lock">
+        <h1>一亩三分地</h1>
+        <small id="seasonName"></small>
+      </div>
+      <div class="hud-chips" aria-live="polite">
+        <div class="chip coin"><i></i><strong id="meterCoins">120</strong></div>
+        <div class="chip ripe" id="meterReadyWrap"><i></i><strong id="meterReady">0</strong><span>可收</span></div>
+        <button type="button" id="btnBagSell" class="chip bag" title="点击卖出背包里的作物"><i></i><strong id="meterBag">0</strong><span id="meterBagVal">背包</span></button>
+        <button type="button" id="btnDex" class="chip dex">图鉴</button>
+      </div>
+      <button type="button" id="btnSound" class="icon-btn" aria-pressed="true" title="音效" aria-label="音效"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg></button>
+      <button type="button" id="btnMenu" class="icon-btn menu-btn" aria-expanded="false" title="农场柜子" aria-label="农场柜子"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </header>
+
+    <main class="play">
+      <div class="farm-frame">
+        <canvas id="board" width="900" height="640" role="img" aria-label="等距农场田块，点格子开垦播种浇水收获"></canvas>
+        <div id="floatLayer" class="float-layer" aria-hidden="true"></div>
+        <div id="plotMenu" class="plot-menu hidden" role="menu" aria-label="地块操作">
+          <p id="plotMenuTitle" class="plot-menu-title"></p>
+          <p id="plotMenuSub" class="plot-menu-sub hidden"></p>
+          <div id="plotMenuActs" class="plot-menu-acts"></div>
+          <div id="plotMenuSeeds" class="plot-menu-seeds hidden"></div>
+        </div>
+        <div id="tip" class="tip hidden" role="tooltip"></div>
+        <p id="toast" class="toast hidden" role="status"></p>
+        <div id="ripeBanner" class="ripe-banner hidden" role="status">
+          <div>
+            <strong>有作物熟了</strong>
+            <span id="ripeBannerText">点「收获」或一键全收。</span>
+          </div>
+          <div class="ripe-actions">
+            <button type="button" id="btnRipeAll" class="primary">一键全收</button>
+            <button type="button" id="btnRipeGo">去收获</button>
+          </div>
+        </div>
+        <p id="hint" class="hint-pill" role="status">点地块操作，选工具可连续耕作</p>
+        <p id="weatherPill" class="weather-pill hidden" role="status"></p>
+      </div>
+
+      <section class="order-strip" aria-label="时令订单">
+        <div class="order-mark"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 26V14M20 22C8 22 6 14 6 9c9 0 14 5 14 13ZM20 16C20 7 26 3 34 3c0 8-4 13-14 13ZM5 24h30l-4 12H9zM14 29l1 3M20 29v3M26 29l-1 3"/></svg></div>
+        <div class="order-info"><strong id="orderTitle"></strong><span id="orderNeed"></span></div>
+        <button type="button" id="btnDeliver">交货</button>
+      </section>
+
+      <section class="dock" aria-label="操作台">
+        <div class="tool-dock" role="toolbar" aria-label="工具">
+          <button type="button" class="dock-btn active" data-tool="select" id="toolSelect">
+            <span class="tile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6"/></svg></span><em>查看</em>
+          </button>
+          <button type="button" class="dock-btn" data-tool="till" id="toolTill">
+            <span class="tile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l8-8M10 6l8 8-3.2 3.2-8-8zM15 3l6 6"/></svg></span><em>开垦</em>
+          </button>
+          <button type="button" class="dock-btn" data-tool="plant" id="toolPlant">
+            <span class="tile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9M12 12C12 8 9 6 5 6c0 4 3 6 7 6zM12 14c0-3 2-5 6-5 0 3-2 5-6 5z"/></svg></span><em>播种</em>
+          </button>
+          <button type="button" class="dock-btn" data-tool="water" id="toolWater">
+            <span class="tile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg></span><em>浇水</em>
+          </button>
+          <button type="button" class="dock-btn" data-tool="harvest" id="toolHarvest">
+            <span class="tile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-8 5-14 14-14-1 8-6 13-14 14zM5 19l5-5"/></svg></span><em>收获</em>
+          </button>
+          <button type="button" class="dock-btn harvest-all" id="btnHarvestAll">
+            <b id="harvestAllBadge" class="dock-badge hidden">0</b>
+            <span class="tile"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg></span><em>全收</em>
+          </button>
+        </div>
+        <div class="seed-dock" id="cropRow" role="listbox" aria-label="种子货架"></div>
+      </section>
+    </main>
+
+    <div id="sideBackdrop" class="side-backdrop" hidden></div>
+    <aside class="cabinet" id="sidePanel" aria-label="农场柜子">
+      <header class="cab-head">
+        <h2>农场柜子</h2>
+        <button type="button" id="btnCloseCab" class="icon-btn" aria-label="关闭"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </header>
+
+      <div class="panel">
+        <h3>地块</h3>
+        <button type="button" id="btnCoach" class="textish">查看新手引导</button>
+        <div class="stats" id="plotMeta"></div>
+        <div class="row2">
+          <button type="button" id="btnExpand" class="primary">扩地</button>
+          <button type="button" id="btnSellAll">卖出背包</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>背包</h3>
+        <ul id="bagList" class="bag-list"></ul>
+      </div>
+
+      <div class="panel">
+        <h3>里程碑徽章</h3>
+        <ul id="milestoneList" class="milestone-list"></ul>
+      </div>
+
+      <div class="panel">
+        <h3>本周售出榜</h3>
+        <div class="board-head">
+          <p id="boardMeta" class="muted">按售出市值</p>
+          <button type="button" id="btnRefreshBoard" class="textish">刷新</button>
+        </div>
+        <ol id="boardList" class="board-list"></ol>
+        <p id="boardMine" class="muted"></p>
+        <div class="row2">
+          <button type="button" id="btnSubmitWeek" class="primary">提交本周</button>
+          <button type="button" id="btnAutoSubmit" class="toggle" aria-pressed="false">自动提交</button>
+        </div>
+      </div>
+
+      <div class="panel soft">
+        <h3>存档与设置</h3>
+        <p id="syncStatus" class="sync-status" data-state="guest" aria-live="polite">
+          <strong id="syncTitle">游客 · 仅本机</strong>
+          <span id="syncDetail">登录后才能「同步云端」或「合并游客」。现在的田只在这台设备。</span>
+        </p>
+
+        <div class="row2">
+          <button type="button" id="btnSyncCloud">同步云端</button>
+          <button type="button" id="btnMergeGuest">合并游客</button>
+          <button type="button" id="btnExport">导出</button>
+          <button type="button" id="btnImport">导入</button>
+          <button type="button" id="btnTutorial">玩法说明</button>
+          <button type="button" id="btnReset" class="dangerish">重置农场</button>
+        </div>
+      </div>
+    </aside>
+
+    <div id="dexOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="dexTitle">
+      <div class="dex-card">
+        <div class="cab-head">
+          <h2 id="dexTitle">作物图鉴</h2>
+          <button type="button" id="btnDexClose" class="textish">关闭</button>
+        </div>
+        <p id="dexMeta" class="muted">左右可以滑种子。图鉴里能看到全部作物。</p>
+        <div id="dexList" class="dex-grid"></div>
+      </div>
+    </div>
+
+    <div id="coach" class="coach hidden" role="dialog" aria-modal="true" aria-labelledby="coachTitle">
+      <div id="coachHole" class="coach-hole"></div>
+      <div class="coach-card" id="coachCard">
+        <p id="coachStep" class="modal-kicker">1 / 4</p>
+        <h2 id="coachTitle">先开垦</h2>
+        <p id="coachBody" class="modal-summary">点底部「开垦」，再点草地变成田垄。</p>
+        <div class="modal-actions">
+          <button type="button" id="btnCoachNext" class="primary">下一步</button>
+          <button type="button" id="btnCoachSkip" class="textish">跳过</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modalOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-card">
+        <p id="modalKicker" class="modal-kicker">提示</p>
+        <h2 id="modalTitle">标题</h2>
+        <p id="modalSummary" class="modal-summary"></p>
+        <textarea id="modalText" class="modal-text hidden" rows="5" spellcheck="false" aria-label="存档数据"></textarea>
+        <div id="modalTools" class="modal-tools hidden">
+          <button type="button" id="btnModalCopy" class="hidden">复制内容</button>
+          <button type="button" id="btnModalDownload" class="hidden">下载文件</button>
+          <button type="button" id="btnModalFile" class="hidden">从文件读取</button>
+          <input type="file" id="modalFileInput" class="hidden" accept=".json,application/json,text/plain">
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btnModalOk" class="primary">好的</button>
+          <button type="button" id="btnModalCancel" class="hidden">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

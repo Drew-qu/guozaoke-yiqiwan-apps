@@ -5,12 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>抛物线乐园</title>
-  <link rel="stylesheet" href="style.css?v=2.0.1">
+  <link rel="stylesheet" href="style.css?v=3.0.0">
 </head>
 <body>
   <div class="app" id="app">
     <header class="top">
       <div class="titles">
+        <svg width="46" height="40" viewBox="0 0 48 42" aria-hidden="true">
+          <path d="M3 34Q21 -16 45 33" fill="none" stroke="#267787" stroke-width="4" stroke-dasharray="4 4"/>
+          <circle cx="25" cy="10" r="7" fill="#fb8b40" stroke="#fff" stroke-width="2"/>
+          <path d="M4 35h11m18 0h11" stroke="#267787" stroke-width="4" stroke-linecap="round"/>
+        </svg>
         <h1>抛物线乐园 <small id="modeSub">单人闯关 · 第 1 关</small></h1>
       </div>
       <div class="meters" aria-live="polite">
@@ -26,32 +31,32 @@
       </div>
     </header>
 
-    <div class="round-hud" id="roundHud" aria-live="polite">
-      <div class="hud-side mine">
-        <strong id="hudMineName">我方</strong>
-        <div class="hp-bar"><i id="hudMineHp" style="width:100%"></i></div>
-        <span id="hudMineHpText">145/145</span>
-      </div>
-      <div class="hud-mid">
-        <span id="hudRound">回合 0</span>
-      </div>
-      <div class="hud-side foe">
-        <strong id="hudFoeName">对手</strong>
-        <div class="hp-bar"><i id="hudFoeHp" style="width:100%"></i></div>
-        <span id="hudFoeHpText">—</span>
-      </div>
-    </div>
-    <div id="hudLeader" class="leader-hud hidden" aria-live="polite">
-      <div class="leader-hud-meta">
-        <strong id="hudLeaderName">章末</strong>
-        <span id="hudLeaderPhase">阶段</span>
-      </div>
-      <div class="hp-bar leader"><i id="hudLeaderHp" style="width:100%"></i></div>
-      <span id="hudLeaderHpText">—</span>
-    </div>
-
     <div class="main">
       <section class="stage" aria-label="抛物线乐园场地">
+        <div class="round-hud" id="roundHud" aria-live="polite">
+          <div class="hud-side mine">
+            <strong id="hudMineName">我方</strong>
+            <div class="hp-bar"><i id="hudMineHp" style="width:100%"></i></div>
+            <span id="hudMineHpText">145/145</span>
+          </div>
+          <div class="hud-mid">
+            <span id="hudRound">回合 0</span>
+          </div>
+          <div class="hud-side foe">
+            <strong id="hudFoeName">对手</strong>
+            <div class="hp-bar"><i id="hudFoeHp" style="width:100%"></i></div>
+            <span id="hudFoeHpText">—</span>
+          </div>
+        </div>
+        <div id="hudLeader" class="leader-hud hidden" aria-live="polite">
+          <div class="leader-hud-meta">
+            <strong id="hudLeaderName">章末</strong>
+            <span id="hudLeaderPhase">阶段</span>
+          </div>
+          <div class="hp-bar leader"><i id="hudLeaderHp" style="width:100%"></i></div>
+          <span id="hudLeaderHpText">—</span>
+        </div>
+
         <div class="canvas-wrap">
           <canvas id="board" width="840" height="470" role="img" aria-label="横版蓄力抛物线小游戏"></canvas>
 
@@ -84,8 +89,34 @@
               <div id="pickChoices" class="pick-choices"></div>
             </div>
           </div>
+
+          <div id="onlineLobby" class="overlay online-lobby hidden" role="dialog" aria-modal="true" aria-labelledby="onlineTitle">
+            <div class="modal-card online-card">
+              <p class="modal-kicker">真人 1v1</p>
+              <h2 id="onlineTitle">社友对战</h2>
+              <p id="onlineStatus" class="modal-summary">准备连接联机通道…</p>
+              <div id="onlineSeats" class="online-seats" aria-live="polite"></div>
+              <div class="online-actions">
+                <button type="button" id="btnOnlineMatch" class="primary">随机匹配</button>
+                <button type="button" id="btnOnlineCreate">公开房间</button>
+                <button type="button" id="btnOnlinePrivate">私密房间</button>
+                <div class="online-join">
+                  <input id="onlineCode" type="text" maxlength="12" placeholder="输入房间码" autocomplete="off" spellcheck="false" aria-label="房间码">
+                  <button type="button" id="btnOnlineJoin">加入</button>
+                </div>
+                <button type="button" id="btnOnlineRefresh">刷新公开房</button>
+                <button type="button" id="btnOnlineStart" class="primary hidden">开始对局</button>
+                <button type="button" id="btnOnlineLeave" class="hidden">退出房间</button>
+              </div>
+              <ul id="onlineRoomList" class="online-room-list" aria-label="公开等待房"></ul>
+              <p class="muted tight">公开房会出现在一起玩联机大厅；也可用房间码约战。需要登录。</p>
+            </div>
+          </div>
         </div>
 
+        <div class="ring-info hidden" id="ringInfo">
+          <b id="ringMeter">穿环 0 / 2</b><span id="ringNote"></span>
+        </div>
         <div class="cockpit">
           <div class="loadout-row">
             <div class="skill-group" role="group" aria-label="主副技能">
@@ -186,6 +217,7 @@
             <button type="button" id="btnSnipe" class="chip">落点练习</button>
             <button type="button" id="btnLeader" class="chip">章末关</button>
             <button type="button" id="btnPvp" class="chip">双人同屏</button>
+            <button type="button" id="btnOnline" class="chip">社友对战</button>
           </div>
           <p class="muted tight" id="modeDesc">悬空桥可挖开，把对方送进凹地或水区！</p>
         </div>
@@ -225,8 +257,8 @@
       </aside>
     </div>
   </div>
-  <script defer src="/sdk/v1/yiqiwan.js?v=1.13.0"></script>
-  <script defer src="levels.js?v=2.0.1"></script>
-  <script defer src="app.js?v=2.0.1"></script>
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="levels.js?v=3.0.0"></script>
+  <script defer src="app.js?v=3.0.0"></script>
 </body>
 </html>

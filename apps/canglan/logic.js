@@ -28,6 +28,9 @@ export const TUNE = {
   stealthCd: 8.4,
   invuln: 0.7,
   playerR: 1.2,
+  grazeRadius: 4.6,
+  grazeGoal: 3,
+  surgeTime: 5,
   ramDist: 2.15,
   ramDmg: 16,
   spawnZ: 86,
@@ -176,7 +179,9 @@ export function createGame(opts) {
     script: opts.script || SCRIPT,
     nextId: 1,
     rng: mulberry32(opts.seed || 1),
-    stats: { kills: 0, parts: 0 },
+    charge: 0,
+    surge: 0,
+    stats: { kills: 0, parts: 0, grazes: 0 },
     clearBonus: 0
   };
   return game;
@@ -588,6 +593,32 @@ function collideAirShot(game, shot) {
   }
 }
 
+// 先记录最近距离，飞出机身碰撞区后才能确认擦过，避免先得分再受伤。
+function watchGraze(game, shot, distance) {
+  if (shot.grazeDone) return;
+  if (distance < TUNE.grazeRadius) {
+    if (game.stealthT > 0 || game.invuln > 0 || game.decoy) {
+      shot.grazeDone = true;
+      return;
+    }
+    shot.near = true;
+  }
+  if (!shot.near || shot.z > -TUNE.playerR - shot.r) return;
+  shot.grazeDone = true;
+  if (game.stealthT > 0 || game.invuln > 0 || game.surge > 0) return;
+  game.charge++;
+  game.stats.grazes++;
+  game.score += 30;
+  const surge = game.charge === TUNE.grazeGoal;
+  if (surge) {
+    game.charge = 0;
+    game.surge = TUNE.surgeTime;
+  }
+  game.banner = surge ? '潮涌 · 双倍射速' : '擦弹 +30  ·  ' + game.charge + ' / ' + TUNE.grazeGoal;
+  game.bannerT = 1.1;
+  pushFx(game, { kind: 'graze', x: game.player.x, y: game.player.y, z: 0, life: 0.5, age: 0, power: surge ? 2 : 1 });
+}
+
 function updateShots(game, dt) {
   if (game.phase !== 'play') return;
   for (let i = 0; i < game.shots.length; i++) {
@@ -615,7 +646,7 @@ function updateShots(game, dt) {
         s.life = 0;
         hurtPlayer(game, s.dmg);
         if (game.phase !== 'play') return;
-      }
+      } else watchGraze(game, s, d);
     }
     if (s.z < -20 || s.z > 150 || s.y < -4 || s.y > 40) s.life = 0;
   }
@@ -634,6 +665,7 @@ export function step(game, input, dt) {
   input = input || {};
   game.time += dt;
   game.elapsed += dt;
+  game.surge = Math.max(0, game.surge - dt);
   game.airCd -= dt;
   game.seaCd -= dt;
   game.stealthCd = Math.max(0, game.stealthCd - dt);
@@ -659,11 +691,11 @@ export function step(game, input, dt) {
 
   if (input.air && game.airCd <= 0) {
     fireAir(game);
-    game.airCd = TUNE.airCd;
+    game.airCd = TUNE.airCd * (game.surge > 0 ? 0.5 : 1);
   }
   if (input.sea && game.seaCd <= 0) {
     fireSea(game);
-    game.seaCd = TUNE.seaCd;
+    game.seaCd = TUNE.seaCd * (game.surge > 0 ? 0.5 : 1);
   }
   if (input.stealthEdge && game.stealthCd <= 0 && game.stealthT <= 0) {
     game.stealthT = TUNE.stealthTime;
@@ -707,6 +739,7 @@ export function summary(game) {
     time,
     kills: game.stats.kills,
     parts: game.stats.parts,
+    grazes: game.stats.grazes,
     hp: Math.max(0, Math.ceil(game.hp)),
     win: game.phase === 'win',
     waveName: game.waveName

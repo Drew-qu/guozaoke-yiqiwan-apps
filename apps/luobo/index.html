@@ -5,13 +5,21 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>萝卜守卫战</title>
-  <link rel="stylesheet" href="style.css?v=1.1.0">
+  <link rel="stylesheet" href="style.css?v=2.0.0">
 </head>
 <body>
   <div class="app" id="app">
     <header class="top">
       <div class="titles">
-        <h1>🥕 萝卜守卫战</h1>
+        <svg viewBox="0 0 46 52" width="44" height="48" aria-hidden="true">
+          <g transform="rotate(26 22 25)" stroke-width="2">
+            <path d="M16 19C-1 2 17 2 20 12Q24 -8 27 12Q46 0 30 21" fill="#81c94e" stroke="#427039"/>
+            <path d="M10 22Q20 10 35 21Q41 31 23 49Q8 36 10 22Z" fill="#ff922f" stroke="#aa4f1d"/>
+            <path d="M11 28h8m7 9h6" stroke="#d76426" stroke-linecap="round"/>
+            <circle cx="19" cy="24" r="2" fill="#593827"/><circle cx="28" cy="24" r="2" fill="#593827"/>
+          </g>
+        </svg>
+        <h1>萝卜守卫战</h1>
         <p id="modeSub" class="sub">青草弯道 · 10 波守卫</p>
       </div>
       <div class="meters" aria-live="polite">
@@ -25,6 +33,7 @@
 
     <div class="main">
       <section class="stage" aria-label="塔防战场">
+        <div class="scout"><b id="forecast">波次预报</b><span id="chain">冰火连锁 ×0</span></div>
         <div class="canvas-wrap" id="canvasWrap">
           <canvas id="board" width="672" height="448" role="img" aria-label="塔防地图：点击空位建塔，点击障碍物集火清理"></canvas>
 
@@ -45,6 +54,7 @@
           </div>
         </div>
 
+        <div class="nursery" id="nursery" role="group" aria-label="选择炮塔后点草地建造"></div>
         <div class="stage-bar">
           <p id="hint" class="hint" role="status">新手推荐：先打「青草弯道」。点空位造塔，相邻同级可合成。</p>
           <div class="stage-tools">
@@ -58,7 +68,7 @@
       <aside class="side" aria-label="地图与排行榜">
         <div class="panel">
           <h2>冒险闯关</h2>
-          <p class="mode-group-label">固定波数 · 长期榜 · 通关拿徽章</p>
+
           <div class="mode-grid" role="group" aria-label="闯关地图">
             <button type="button" id="btnMap0" class="chip active">
               <span class="chip-main">1. 青草弯道</span>
@@ -74,7 +84,7 @@
             </button>
           </div>
           <h2 class="panel-subh">挑战冲榜</h2>
-          <p class="mode-group-label">比谁守得更远</p>
+
           <div class="mode-grid mode-grid-rank" role="group" aria-label="冲榜模式">
             <button type="button" id="btnEndless" class="chip">
               <span class="chip-main">∞ 无尽生存</span>
@@ -90,8 +100,10 @@
         </div>
 
         <div class="panel">
-          <h2>炮塔图鉴</h2>
-          <div class="legend-grid legend-grid-tall" id="towerLegend"></div>
+          <h2>冰火连锁</h2>
+          <p class="combo-note">让冰冻星和太阳花覆盖同一段路。2.3 秒内两种效果先后击中同一只怪，会给周围的怪物追加伤害。</p>
+          <details><summary>炮塔图鉴与合成</summary>
+          <div class="legend-grid legend-grid-tall" id="towerLegend"></div></details>
         </div>
 
         <div class="panel">
@@ -117,6 +129,6 @@
     </div>
   </div>
   <script defer src="/sdk/v1/yiqiwan.js?v=1.13.0"></script>
-  <script defer src="app.js?v=1.1.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
 </body>
 </html>

@@ -25,6 +25,9 @@
   var canvasWrap = document.getElementById('canvasWrap');
 
   var els = {
+    forecast: document.getElementById('forecast'),
+    chain: document.getElementById('chain'),
+    nursery: document.getElementById('nursery'),
     modeSub: document.getElementById('modeSub'),
     meterGold: document.getElementById('meterGold'),
     meterWave: document.getElementById('meterWave'),
@@ -314,6 +317,7 @@
       totalDmg: 0,
       kills: 0,
       fusions: 0,
+      chains: 0,
       leaks: 0,
       controlSec: 0,
       byKind: {}
@@ -534,7 +538,9 @@
       wave: 0,
       maxWaves: def.waves,
       inWave: false,
-      autoWaveTimer: 4.5,
+      autoWaveTimer: 0,
+      buildKind: null,
+      nextQueue: [],
       spawnQueue: [],
       spawnTimer: 0,
       speedMult: 1,
@@ -555,16 +561,17 @@
       stats: emptyStats()
     };
 
+    planWave();
     userPaused = false;
-    els.btnPause.textContent = '⏸ 暂停';
+    els.btnPause.textContent = '暂停';
     els.btnPause.classList.remove('active');
-    els.btnSpeed.textContent = '⏩ 1x';
+    els.btnSpeed.textContent = '1× 速度';
     els.btnSpeed.classList.remove('active');
     els.endOverlay.classList.add('hidden');
     els.btnSubmit.disabled = true;
     closeTileMenu();
     updateHud();
-    els.hint.textContent = '建塔升级；相邻同种同级可免费合成，满级再合变强力塔！';
+    els.hint.textContent = '点草地的 ＋ 造塔，摆好后点「开始守卫」。';
   }
 
   // --- 波次生成 ---
@@ -670,6 +677,23 @@
     return q;
   }
 
+  // 预报直接读取已排好的队列，界面刷新不会消耗每日随机数。
+  function planWave() {
+    if (state.wave >= state.maxWaves) {
+      state.nextQueue = [];
+      els.forecast.textContent = '最后一波 · 守住萝卜！';
+      return;
+    }
+    state.nextQueue = buildWaveQueue(state.wave + 1);
+    var labels = {normal:'团子',fast:'飞翼',tank:'重甲',boss:'大魔王'};
+    var counts = {};
+    state.nextQueue.forEach(function (monster) {
+      counts[monster.type] = (counts[monster.type] || 0) + 1;
+    });
+    els.forecast.textContent = '第 ' + (state.wave + 1) + ' 波预报  ·  ' +
+      Object.keys(counts).map(function (k) { return labels[k] + ' ×' + counts[k]; }).join('  ');
+  }
+
   function startNextWave(earlyBonus) {
     if (state.ended || state.inWave) return;
     if (state.wave >= state.maxWaves) return;
@@ -683,7 +707,8 @@
 
     state.wave += 1;
     state.inWave = true;
-    state.spawnQueue = buildWaveQueue(state.wave);
+    state.spawnQueue = state.nextQueue;
+    planWave();
     state.spawnTimer = 0.25;
     updateHud();
     els.hint.textContent = (state.wave % 5 === 0)
@@ -771,6 +796,14 @@
   function damageMonster(m, dmg, slowFactor, slowDur, meta) {
     if (m.dead) return;
     meta = meta || {};
+    var ice = meta.kind === 'frost' || meta.kind === 'blizzard';
+    var fire = meta.kind === 'sun' || meta.kind === 'solar' || meta.kind === 'molten';
+    var burst = !meta.secondary && !(m.chainCd > 0) &&
+      ((ice && m.ember > 0) || (fire && m.chill > 0));
+    if (!meta.secondary && !burst) {
+      if (ice) m.chill = 2.3;
+      if (fire) m.ember = 2.3;
+    }
     var dealt = Math.min(m.hp, dmg);
     m.hp -= dmg;
     m.flash = 0.1;
@@ -798,6 +831,21 @@
       spawnFloat(m.x, m.y - 10, '+' + m.reward + '💰', '#ffd166');
       if (state.focusMonster === m) state.focusMonster = null;
       if (m.type === 'boss') sfxCoin();
+    }
+    if (burst) {
+      m.ember = m.chill = 0;
+      m.chainCd = 1.6;
+      state.stats.chains++;
+      state.rings.push({x:m.x,y:m.y,r:10,maxR:76,color:'#fff7d6',life:.4});
+      spawnBurst(m.x,m.y,'#68e5ff',8);
+      spawnBurst(m.x,m.y,'#ff883d',8);
+      spawnFloat(m.x,m.y-20,'冰火连锁','#fff6ae');
+      var power = Math.round(18 + state.wave * 2.5);
+      state.monsters.forEach(function(other) {
+        if (!other.dead && Math.hypot(other.x-m.x,other.y-m.y) <= 76) {
+          damageMonster(other,power,null,null,{ kind: meta.kind, secondary: true });
+        }
+      });
     }
   }
 
@@ -842,6 +890,8 @@
       if (ob.flash > 0) ob.flash = Math.max(0, ob.flash - dt);
     });
 
+    // 第一波由玩家主动开始，准备阶段可自由布阵，不能挂机清障。
+    if (state.wave === 0) return;
     // 波次间隔倒计时
     if (!state.inWave) {
       if (state.wave < state.maxWaves) {
@@ -878,6 +928,9 @@
       var m = state.monsters[i];
       if (m.dead) { state.monsters.splice(i, 1); continue; }
       if (m.flash > 0) m.flash = Math.max(0, m.flash - dt);
+      if (m.chill > 0) m.chill -= simDt;
+      if (m.ember > 0) m.ember -= simDt;
+      if (m.chainCd > 0) m.chainCd -= simDt;
       if (m.slowTimer > 0) {
         m.slowTimer -= simDt;
         if (m.slowTimer <= 0) m.slowFactor = 1;
@@ -889,7 +942,7 @@
       if (m.burnTimer > 0 && m.burnDps > 0) {
         var burnHit = m.burnDps * simDt;
         m.burnTimer -= simDt;
-        damageMonster(m, burnHit, null, null, { kind: m.burnKind || 'molten' });
+        damageMonster(m, burnHit, null, null, { kind: m.burnKind || 'molten', secondary: true });
         if (m.dead) {
           state.monsters.splice(i, 1);
           continue;
@@ -1102,7 +1155,7 @@
         return;
       }
       state.autoWaveTimer = 5.0;
-      els.hint.textContent = '第 ' + state.wave + ' 波已清空！可点「▶ 出怪」提前开战赚金币';
+      els.hint.textContent = '第 ' + state.wave + ' 波已清空！可点「提前出怪」赚金币';
     }
 
     updateHud();
@@ -1160,6 +1213,7 @@
       html += '<div class="stat-row"><span>总伤害</span><span>' + Math.round(st.totalDmg) + '</span></div>';
       html += '<div class="stat-row"><span>击杀 / 漏怪 / 合成</span><span>' +
         state.kills + ' / ' + st.leaks + ' / ' + st.fusions + '</span></div>';
+      html += '<div class="stat-row"><span>冰火连锁</span><span>' + st.chains + ' 次</span></div>';
       if (st.controlSec > 0) {
         html += '<div class="stat-row"><span>冻结控制</span><span>' + st.controlSec.toFixed(1) + ' 秒</span></div>';
       }
@@ -1200,46 +1254,195 @@
     ctx.closePath();
   }
 
-  function draw() {
-    var dark = document.documentElement.dataset.theme === 'dark';
+  function oval(x,y,w,h,color,stroke,angle) {
+    ctx.beginPath();
+    ctx.ellipse(x,y,w,h,angle||0,0,Math.PI*2);
+    ctx.fillStyle=color;ctx.fill();
+    if(stroke){ctx.lineWidth=1.8;ctx.strokeStyle=stroke;ctx.stroke();}
+  }
 
-    // 草地棋盘背景
-    for (var r = 0; r < ROWS; r++) {
-      for (var c = 0; c < COLS; c++) {
-        var even = (r + c) % 2 === 0;
-        if (dark) {
-          ctx.fillStyle = even ? '#1c2d23' : '#18271e';
-        } else {
-          ctx.fillStyle = even ? '#b7e4a8' : '#a8db99';
-        }
-        ctx.fillRect(c * CELL, r * CELL, CELL, CELL);
+  function panel(x,y,w,h,r,color,stroke) {
+    drawRoundRect(x,y,w,h,r);
+    ctx.fillStyle=color;ctx.fill();
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.8;ctx.stroke();}
+  }
+
+  function fruitShade(top,bottom,y,r) {
+    var tint=ctx.createLinearGradient(0,y-r,0,y+r);
+    tint.addColorStop(0,top);tint.addColorStop(1,bottom);
+    return tint;
+  }
+
+  function gardenBed() {
+    var bed=document.createElement('canvas');
+    bed.width=W*2; bed.height=H*2;
+    var screen=ctx;
+    ctx=bed.getContext('2d');
+    ctx.scale(2,2);
+    var rand=mulberry32(state.mapDef.seed);
+    var colors=mode==='map1'?['#f2bb62','#f9cc77','#de964b','#ffde91']:
+      mode==='map2'?['#7abfb1','#8ac9b6','#469a87','#a8ead4']:
+      ['#a5d865','#b2df75','#7fbb54','#cff396'];
+    ctx.fillStyle=colors[2];ctx.fillRect(0,0,W,H);
+    for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+      var x=c*CELL,y=r*CELL;
+      panel(x,y,CELL,CELL-2,7,colors[(c+r)%2]);
+      ctx.fillStyle=colors[3];ctx.fillRect(x+7,y,CELL-14,1.5);
+      for(var n=0;n<5;n++){
+        var dx=x+rand()*44+5,dy=y+rand()*42+8;
+        oval(dx,dy,1.5,3,n%2?colors[2]:colors[3],null,-.45);
+        oval(dx+4,dy+1,1.5,2.5,n%2?colors[2]:colors[3],null,.66);
+      }
+      if(rand()<.32) {
+        for(var i=0;i<5;i++)oval(x+10+Math.sin(i*1.257)*3,y+43+Math.cos(i*1.257)*3,2,2,'#fffbe2');
+        oval(x+10,y+43,2,2,'#ffb83a');
       }
     }
-
-    // 泥土道路
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    state.pixelPath.forEach(function (pt, idx) {
-      if (idx === 0) ctx.moveTo(pt.x, pt.y);
-      else ctx.lineTo(pt.x, pt.y);
+    ctx.lineCap='round';ctx.lineJoin='round';
+    function path(dy,width,color){
+      ctx.beginPath();
+      state.pixelPath.forEach(function(pt,i){
+        if(i)ctx.lineTo(pt.x,pt.y+dy);else ctx.moveTo(pt.x,pt.y+dy);
+      });
+      ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+    }
+    path(3,49,'#5881488c');path(0,49,'#fff3c1');
+    path(0,44,'#c68e55');path(2,40,'#f7ca89');
+    state.pixelPath.forEach(function(pt,i) {
+      for(var q=0;q<7;q++) {
+        oval(pt.x+rand()*35-17,pt.y+rand()*34-16,rand()*2.2+1,1.5,q%2?'#fde0a6':'#e2ad70');
+      }
+      var next=state.pixelPath[i+1];
+      if(!next || i%2===0)return;
+      ctx.save();ctx.translate(pt.x,pt.y);
+      ctx.rotate(Math.atan2(next.y-pt.y,next.x-pt.x));
+      ctx.beginPath();ctx.moveTo(-3,-5);ctx.lineTo(3,0);ctx.lineTo(-3,5);
+      ctx.strokeStyle='#bb804b9c';ctx.lineWidth=3.5;ctx.stroke();
+      ctx.restore();
     });
-    ctx.strokeStyle = dark ? '#3a3026' : '#e6cc9c';
-    ctx.lineWidth = CELL * 0.78;
-    ctx.stroke();
+    ctx=screen;
+    return bed;
+  }
 
-    ctx.strokeStyle = dark ? '#4d4033' : '#f2deb6';
-    ctx.lineWidth = CELL * 0.62;
-    ctx.stroke();
-
-    // 路径中心虚线方向
-    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.1)' : 'rgba(170,130,75,0.28)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 10]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  function drawSprout(kind,x,y) {
+    ctx.save();ctx.translate(x,y);
+    oval(2,16,21,7,'#39572044');
+    if(kind==='tree'){
+      panel(-5,-4,10,22,3,'#995735','#694c34');
+      for(var i=0;i<3;i++){
+        var floor=11-i*10, w=21-i*4;
+        ctx.beginPath();ctx.moveTo(0,floor-20);
+        ctx.quadraticCurveTo(5,floor-17,w,floor-3);
+        ctx.quadraticCurveTo(0,floor+7,-w,floor-3);
+        ctx.quadraticCurveTo(-9,floor-10,0,floor-20);
+        ctx.fillStyle=fruitShade(i===2?'#a7e245':'#68c453','#1a8956',floor-9,11);ctx.fill();
+        ctx.lineWidth=1.8;ctx.strokeStyle='#256f43';ctx.stroke();
+      }
+      oval(-5,-16,2,4,'#d5f771',null,.7);
+    }else if(kind==='mushroom'){
+      oval(0,7,12,13,fruitShade('#d09561','#fff5ce',10,10),'#93492e');
+      ctx.beginPath();ctx.moveTo(-21,0);
+      ctx.bezierCurveTo(-21,-29,20,-27,21,0);ctx.bezierCurveTo(20,10,-21,11,-21,0);
+      ctx.fillStyle=fruitShade('#ff8862','#df372b',-8,14);ctx.fill();
+      ctx.strokeStyle='#983d2c';ctx.lineWidth=1.8;ctx.stroke();
+      oval(-7,-11,5.5,3.8,'#fff9de',null,-.45);oval(12,-5,3.4,4,'#fff0c9');
+      oval(-15,0,2.3,1.7,'#ffeac4');
+      oval(-4,11,1.4,2,'#773b2e');oval(4,11,1.4,2,'#773b2e');
+    }else if(kind==='chest'){
+      panel(-18,-13,36,29,5,'#a05e2c','#6f3d25');
+      panel(-18,-16,36,17,6,fruitShade('#ffca62','#dc7137',-7,8),'#74411f');
+      for(var j=-1;j<=1;j+=2)panel(j*12-2,-15,4,30,2,'#ffe391');
+      panel(-19,-3,38,5,2,'#ffd561','#884620');
+      panel(-5,-4,10,12,2,'#ffe88e','#8d5426');
+      oval(0,1,1.7,2,'#74411f');
+    }else{
+      for(var k=0;k<5;k++){
+        var u=k*.93-1.86;
+        oval(Math.sin(u)*11,6-Math.cos(u)*9,9,13,fruitShade('#b6ed54','#479d40',0,16),'#478931',u);
+      }
+      oval(-7,1,4,4,'#ff775a','#ba4839');oval(3,7,4,4,'#ffb44f','#b6622c');
+      oval(6,-5,3,3,'#ff775a','#ba4839');
+    }
     ctx.restore();
+  }
+
+  function drawGardenTower(t) {
+    var cfg=TOWERS[t.kind], family=cfg.isFusion?TOWER_ORDER[FUSION_ORDER.indexOf(t.kind)]:t.kind;
+    var stroke=cfg.isFusion?'#964726':'#364d40';
+    ctx.save();ctx.translate(t.x,t.y);
+    oval(1,13,24,11,'#43562d50');
+    oval(0,9,22,12,'#ae6232','#784726');
+    oval(0,5,22,12,'#ffda8a','#8a5129');
+    if(cfg.isFusion)oval(0,4,19,10,'#ffd34d','#fff8d4');
+    ctx.translate(0,-5);
+    if(cfg.fire==='shot'){
+      ctx.save();
+      ctx.rotate(t.angle||0);
+      panel(5,-6,20,12,3,cfg.color,stroke);
+      panel(19,-8,7,16,2,'#ffebbd',stroke);
+      ctx.restore();
+      oval(0,0,15,15,fruitShade('#fff9be',cfg.color,0,14),stroke);
+      oval(-5,-7,5,2.7,'#fffbd6',null,-.4);
+      if(family==='rocket')panel(-7,-2,14,6,3,'#833850');
+    }else{
+      ctx.save();ctx.rotate(performance.now()*.00028);
+      for(var j=0;j<8;j++){
+        ctx.rotate(Math.PI/4);
+        if(family==='sun'){
+          oval(0,-13,6,9,cfg.isFusion?'#ff702d':'#ffbf32','#a65b1f');
+        }else{
+          ctx.beginPath();ctx.moveTo(0,-23);ctx.lineTo(6,-9);ctx.lineTo(0,0);ctx.lineTo(-6,-9);ctx.closePath();
+          ctx.fillStyle=cfg.isFusion?'#6ff5ff':'#b9faff';ctx.fill();
+          ctx.strokeStyle='#3286bb';ctx.lineWidth=1.6;ctx.stroke();
+        }
+      }
+      ctx.restore();
+      oval(0,0,11,11,family==='sun'?'#ffed76':'#e3fdff',family==='sun'?'#af611f':'#308dd8');
+      oval(-4,0,1.6,2.5,stroke);oval(4,0,1.6,2.5,stroke);
+    }
+    ctx.restore();
+  }
+
+  function drawGate(pt,t) {
+    ctx.save();ctx.translate(pt.x,pt.y);
+    oval(0,3,24,23,'#735099','#4c3561');
+    oval(0,0,21,20,'#59318c','#f0c6ff');
+    ctx.rotate(-t*.002);
+    ctx.beginPath();
+    for(var i=0;i<94;i++)ctx.lineTo(i*.18*Math.cos(i*.15),i*.18*Math.sin(i*.15));
+    ctx.strokeStyle='#d587f9';ctx.lineWidth=3;ctx.stroke();ctx.restore();
+  }
+
+  function drawCarrot(pt,t) {
+    ctx.save();ctx.translate(pt.x+(state.carrotShake?Math.sin(t*.062)*5:0),pt.y+Math.sin(t*.005)*1.5);
+    oval(0,17,21,7,'#84431250');
+    for(var i=-1;i<=1;i++)
+      oval(i*9,-18-Math.abs(i)*-2,6,12,fruitShade('#bdee49','#439f33',-17,10),'#3c7b2c',i*.8);
+    ctx.beginPath();ctx.moveTo(-17,-5);ctx.bezierCurveTo(-14,-20,19,-18,18,-3);
+    ctx.bezierCurveTo(17,12,2,23,-4,21);ctx.bezierCurveTo(-11,16,-18,5,-17,-5);
+    ctx.fillStyle=fruitShade('#ffbe52','#f56728',0,18);ctx.fill();
+    ctx.strokeStyle='#a5401b';ctx.lineWidth=2;ctx.stroke();
+    oval(-6,-2,2.4,3,'#552e1f');oval(7,-2,2.4,3,'#552e1f');
+    oval(-11,3,3.4,1.8,'#ff7952');oval(11,3,3.4,1.8,'#ff7952');
+    ctx.beginPath();ctx.arc(0,2,3,0,Math.PI);ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw() {
+    var tNow=performance.now();
+    if (!state.bed) state.bed=gardenBed();
+    ctx.drawImage(state.bed,0,0,W,H);
+    for(var r=0;r<ROWS;r++)for(var c=0;c<COLS;c++){
+      if(state.pathSet[c+','+r] || getTowerAt(c,r) || getObstacleAt(c,r))continue;
+      var pt=cellCenter(c,r);
+      var guide=!state.towers.length && r===0 && c===2;
+      var alpha = (state.buildKind || guide) ? .88 : .44;
+      ctx.save();ctx.globalAlpha=alpha;
+      oval(pt.x,pt.y,guide?15+Math.sin(tNow*.005):11,guide?15+Math.sin(tNow*.005):11,'#4c8f37','#ffffde');
+      panel(pt.x-6,pt.y-1.5,12,3,1,'#ffffe0');
+      panel(pt.x-1.5,pt.y-6,3,12,1,'#ffffe0');
+      ctx.restore();
+    }
 
     // 选中格子高亮 & 炮塔射程圈
     if (state.selectedCell) {
@@ -1266,59 +1469,12 @@
       ctx.restore();
     }
 
-    // 出怪口传送门
-    var startPt = state.pixelPath[0];
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(startPt.x, startPt.y, 19, 0, Math.PI * 2);
-    ctx.fillStyle = '#5a189a';
-    ctx.fill();
-    ctx.strokeStyle = '#c77dff';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.font = '18px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🌀', startPt.x, startPt.y + 1);
-    ctx.restore();
-
-    // 终点大萝卜
-    var endPt = state.pixelPath[state.pixelPath.length - 1];
-    var wiggle = Math.sin(performance.now() * 0.005) * 2;
-    var shakeX = state.carrotShake > 0 ? Math.sin(performance.now() * 0.06) * 5 : 0;
-    ctx.save();
-    ctx.translate(endPt.x + shakeX, endPt.y + wiggle);
-    ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, Math.PI * 2);
-    ctx.fillStyle = state.carrotShake > 0 ? 'rgba(239, 71, 111, 0.45)' : 'rgba(255, 255, 255, 0.25)';
-    ctx.fill();
-    ctx.font = '30px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🥕', 0, 1);
-    // 萝卜血量小牌
-    drawRoundRect(-16, 13, 32, 14, 6);
-    ctx.fillStyle = state.hp <= 3 ? '#e63946' : '#2b9348';
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.font = '700 10px sans-serif';
-    ctx.fillText('♥' + state.hp, 0, 20.5);
-    ctx.restore();
-
-    // 障碍物
-    state.obstacles.forEach(function (ob) {
+    drawGate(state.pixelPath[0],tNow);
+    drawCarrot(state.pixelPath[state.pixelPath.length-1],tNow);
+    state.obstacles.forEach(function(ob) {
       ctx.save();
-      if (ob.flash > 0) ctx.globalAlpha = 0.7;
-      // 底座阴影
-      ctx.beginPath();
-      ctx.ellipse(ob.x, ob.y + 14, 17, 7, 0, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-      ctx.fill();
-
-      ctx.font = '26px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(ob.emoji, ob.x, ob.y);
+      if(ob.flash>0)ctx.globalAlpha=.7;
+      drawSprout(ob.kind,ob.x,ob.y);
 
       // 受伤后显示血条
       if (ob.hp < ob.maxHp) {
@@ -1340,32 +1496,12 @@
     state.towers.forEach(function (t) {
       var cfg = TOWERS[t.kind];
       if (!cfg) return;
+      drawGardenTower(t);
       ctx.save();
       ctx.translate(t.x, t.y);
-      // 底座
-      drawRoundRect(-21, -21, 42, 42, 11);
-      ctx.fillStyle = dark ? '#24352c' : '#f4f8ec';
-      ctx.fill();
-      ctx.strokeStyle = cfg.color;
-      ctx.lineWidth = cfg.isFusion ? 3.2 : 2.5;
-      ctx.stroke();
-
-      // 旋转炮管（射击型）
-      if (cfg.fire === 'shot') {
-        ctx.save();
-        ctx.rotate(t.angle || 0);
-        ctx.fillStyle = cfg.color;
-        drawRoundRect(0, -5, 18 + t.level * 2, 10, 4);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // 中心图标
-      ctx.font = '20px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(cfg.icon, 0, 1);
-
+      ctx.textAlign='center';
+      ctx.textBaseline='middle';
+      panel(-16,10,32,12,5,'#5d3e25');
       // 等级星标 / 合成标记
       ctx.fillStyle = '#ffd166';
       ctx.font = '700 10px sans-serif';
@@ -1411,10 +1547,17 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      ctx.font = (m.type === 'boss' ? '22px' : '15px') + ' sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(m.face, m.x, m.y + bob + 1);
+      ctx.save();
+      ctx.translate(m.x,m.y+bob);
+      if(m.type==='fast'){
+        for(var dir=-1;dir<=1;dir+=2)oval(dir*13,-1,8,4,'#ffefba','#b25032',dir*Math.sin(tNow*.024)*.8);
+      } else if(m.type==='boss' || m.type==='tank'){
+        panel(-m.radius,-m.radius*.68,m.radius*2,8,3,m.type==='boss'?'#ffbd3e':'#bb86ff','#612c72');
+      }
+      oval(-5,-1,2.6,3.3,'#472643');oval(5,-1,2.6,3.3,'#472643');
+      oval(0,5,3,1.6,'#54283e');
+      if(m.chill>0 || m.ember>0)oval(m.radius-1,-8,4,4,m.chill>0?'#7cecff':'#ff9729','#fffaed');
+      ctx.restore();
 
       // 血条
       var bw = m.radius * 2.1;
@@ -1460,6 +1603,8 @@
       ctx.fillStyle = f.color;
       ctx.font = '700 13px "Avenir Next", "PingFang SC", sans-serif';
       ctx.textAlign = 'center';
+      ctx.lineJoin='round';ctx.lineWidth=3;ctx.strokeStyle='#4a301e';
+      ctx.strokeText(f.text, f.x, f.y);
       ctx.fillText(f.text, f.x, f.y);
       ctx.restore();
     });
@@ -1552,6 +1697,42 @@
     els.tileMenu.innerHTML = '';
   }
 
+  function placeTower(kind,col,row) {
+    var cfg=TOWERS[kind], cost=cfg.cost[0];
+    if(state.gold<cost || state.ended || getTowerAt(col,row))return;
+    state.gold -= cost;
+    var pos=cellCenter(col,row);
+    state.towers.push({col:col,row:row,x:pos.x,y:pos.y,kind:kind,level:0,cd:0,angle:0,invested:cost});
+    state.buildKind=null;
+    sfxBuild();
+    spawnBurst(pos.x,pos.y,cfg.color,8);
+    closeTileMenu();
+    els.hint.textContent=state.wave?'已建造'+cfg.name+'，点塔可升级或合成。':'已建造'+cfg.name+'，准备好后点「开始守卫」。';
+    updateHud();
+  }
+
+  function setupNursery() {
+    TOWER_ORDER.forEach(function(kind) {
+      var cfg=TOWERS[kind];
+      var btn=document.createElement('button');
+      btn.type='button';
+      btn.dataset.kind=kind;
+      btn.innerHTML='<canvas width="104" height="104" aria-hidden="true"></canvas><b>'+cfg.name+'</b><span>'+cfg.cost[0]+' 金</span>';
+      var screen=ctx;
+      ctx=btn.firstChild.getContext('2d');
+      ctx.scale(2,2);
+      drawGardenTower({x:26,y:28,kind:kind,angle:-.45});
+      ctx=screen;
+      btn.addEventListener('click',function(){
+        closeTileMenu();
+        state.buildKind=state.buildKind===kind?null:kind;
+        els.hint.textContent=state.buildKind?'点 ＋ 放置'+cfg.name+'，再次点选可取消。':'已取消建造。';
+        updateHud();
+      });
+      els.nursery.appendChild(btn);
+    });
+  }
+
   function openTileMenu(col, row, tower) {
     state.selectedCell = { col: col, row: row };
     els.tileMenu.innerHTML = '';
@@ -1570,17 +1751,7 @@
           '<span class="tm-name">' + cfg.name + '</span>' +
           '<span class="tm-cost">' + cost + '</span>';
         btn.addEventListener('click', function () {
-          if (state.gold < cost) return;
-          state.gold -= cost;
-          var pos = cellCenter(col, row);
-          state.towers.push({
-            col: col, row: row, x: pos.x, y: pos.y,
-            kind: kind, level: 0, cd: 0, angle: 0, invested: cost
-          });
-          sfxBuild();
-          spawnBurst(pos.x, pos.y, cfg.color, 8);
-          closeTileMenu();
-          updateHud();
+          placeTower(kind,col,row);
         });
         els.tileMenu.appendChild(btn);
       });
@@ -1689,6 +1860,12 @@
       els.tileMenu.appendChild(sellBtn);
     }
 
+    var cancel=document.createElement('button');
+    cancel.type='button';
+    cancel.className='tm-close';
+    cancel.textContent='取消';
+    cancel.addEventListener('click',closeTileMenu);
+    els.tileMenu.appendChild(cancel);
     els.tileMenu.classList.remove('hidden');
 
     // 定位到格子上方或下方，并确保不出界
@@ -1754,6 +1931,10 @@
       return;
     }
 
+    if(state.buildKind && !getTowerAt(col,row)){
+      placeTower(state.buildKind,col,row);
+      return;
+    }
     // 点中已有炮塔或空草地
     if (state.selectedCell && state.selectedCell.col === col && state.selectedCell.row === row) {
       closeTileMenu();
@@ -1781,11 +1962,24 @@
 
   // --- HUD 与排行榜 ---
   function updateHud() {
-    els.meterGold.textContent = '💰 ' + state.gold;
+    if(state.buildKind && state.gold < TOWERS[state.buildKind].cost[0])state.buildKind=null;
+    // 战斗按帧推进，只有玩家可见的数值或操作状态变化才需要刷新 DOM。
+    var key = [mode, state.gold, state.hp, state.score, state.wave, state.inWave,
+      Math.ceil(state.autoWaveTimer), state.ended, state.buildKind, state.stats.chains,
+      soundOn, platformMuted, autoSubmit, userPaused, progress.medals.map0,
+      progress.medals.map1, progress.medals.map2].join('/');
+    if (state.hudKey === key) return;
+    state.hudKey = key;
+    Array.from(els.nursery.children).forEach(function(btn){
+      btn.disabled=state.ended || state.gold<TOWERS[btn.dataset.kind].cost[0];
+      btn.setAttribute('aria-pressed',String(state.buildKind===btn.dataset.kind));
+    });
+    els.chain.textContent='冰火连锁 ×'+state.stats.chains;
+    els.meterGold.textContent = '金币 ' + state.gold;
     els.meterWave.textContent = state.maxWaves < 900
       ? ('波次 ' + state.wave + ' / ' + state.maxWaves)
       : ('无尽第 ' + state.wave + ' 波');
-    els.meterHp.textContent = '🥕 ' + state.hp;
+    els.meterHp.textContent = '♥ ' + state.hp;
     els.meterScore.textContent = '得分 ' + state.score;
     els.modeSub.textContent = state.mapDef.name + (state.maxWaves < 900 ? (' · ' + state.maxWaves + ' 波守卫') : ' · 无限波次');
 
@@ -1804,10 +1998,11 @@
       }
     }
 
-    els.btnNextWave.disabled = state.ended || state.inWave || state.wave >= state.maxWaves;
+    els.btnNextWave.disabled = userPaused || state.ended || state.inWave || state.wave >= state.maxWaves;
+    els.btnPause.disabled = state.ended || !state.wave;
     els.btnNextWave.textContent = (!state.inWave && state.wave < state.maxWaves && !state.ended)
-      ? ('▶ 出怪 (' + Math.ceil(Math.max(0, state.autoWaveTimer)) + 's)')
-      : '▶ 进攻中';
+      ? (state.wave ? ('提前出怪 ' + Math.ceil(Math.max(0, state.autoWaveTimer)) + 's') : '开始守卫')
+      : (state.ended ? '已结束' : '守卫中');
 
     els.btnMap0.classList.toggle('active', mode === 'map0');
     els.btnMap1.classList.toggle('active', mode === 'map1');
@@ -1816,11 +2011,11 @@
     els.btnDaily.classList.toggle('active', mode === 'daily');
 
     if (platformMuted) {
-      els.btnSound.textContent = '🔇';
+      els.btnSound.textContent = '静音';
       els.btnSound.setAttribute('aria-pressed', 'false');
       els.btnSound.title = '本次为静音进入；需重新打开应用并选择「开启声音」';
     } else {
-      els.btnSound.textContent = soundOn ? '🔊' : '🔇';
+      els.btnSound.textContent = soundOn ? '音效' : '静音';
       els.btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
       els.btnSound.title = '音效开关';
     }
@@ -2034,14 +2229,15 @@
 
   els.btnSpeed.addEventListener('click', function () {
     state.speedMult = state.speedMult === 1 ? 2 : 1;
-    els.btnSpeed.textContent = state.speedMult === 2 ? '⏩ 2x' : '⏩ 1x';
+    els.btnSpeed.textContent = state.speedMult === 2 ? '2× 速度' : '1× 速度';
     els.btnSpeed.classList.toggle('active', state.speedMult === 2);
   });
 
   els.btnPause.addEventListener('click', function () {
     userPaused = !userPaused;
-    els.btnPause.textContent = userPaused ? '▶ 继续' : '⏸ 暂停';
+    els.btnPause.textContent = userPaused ? '继续' : '暂停';
     els.btnPause.classList.toggle('active', userPaused);
+    updateHud();
   });
 
   els.btnSound.addEventListener('click', function () {
@@ -2104,7 +2300,9 @@
     await loadProgress();
     if (platformMuted) soundOn = false;
     renderTowerLegend();
+    setupNursery();
     layoutCanvas();
+    if(window.ResizeObserver)new ResizeObserver(layoutCanvas).observe(canvasWrap);
     initGame();
     refreshBoard();
     clearInterval(pollTimer);

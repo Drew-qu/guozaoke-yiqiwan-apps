@@ -1,9 +1,11 @@
-# 抛物线乐园 v2.0.1 · 一起玩
+# 抛物线乐园 v3.0.0 · 一起玩
+
+3.0.0 在闯关、每日、耐力和章末关加入金环。每个穿过的金环提升当次影响 15%，落到对方附近并造成影响后每环另加 40 分，连抛仅取当轮最佳。社友联机与双人同屏沿用原规则。
 
 平台文审只扫：名称/简介/标签/版本说明/教程 + HTML 可提取字（**不含** JS、CSS、图片 OCR）。
 
 上传时：
-1. 用本包 `/tmp/tank-2.0.1.zip`
+1. 用本包 `tank-3.0.0.zip`（本目录）
 2. 表单「应用介绍」请留空（沿用 manifest），或只填休闲口径
 3. 「应用名称」填：抛物线乐园
 
@@ -31,5 +33,5 @@
 
 ```bash
 cd apps/tank
-zip /tmp/tank-2.0.1.zip manifest.json index.html app.js levels.js style.css image.jpg
+zip -FS tank-3.0.0.zip manifest.json index.html app.js levels.js style.css image.jpg
 ```

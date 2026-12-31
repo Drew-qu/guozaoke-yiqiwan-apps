@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>后山镇物语</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <button type="button" id="btnHome" title="返回一起玩" aria-label="返回一起玩">
+        <svg viewBox="0 0 32 32"><path fill="#f7bd60" d="M20 2h8v8h-8z"/><path fill="#71bd94" d="M0 24h3v-5h3v-5h3V9h4V5h4v5h3v6h4v-3h4v6h4v9H0z"/><path fill="#fff3c5" d="M9 9h4V5h4v5h3v4h-5v-3h-3v3H9zM9 30v-9H6v-3h4v-3h4v-3h4v3h4v3h4v3h-3v9h-6v-6h-3v6z"/></svg>
+      </button>
+      <h1>后山镇物语<small>MOSSMERE</small></h1>
+      <span id="topSub"></span>
+      <span id="dailyLimitPill" class="hidden"></span>
+      <button id="btnNewGame">新镇</button>
+      <button id="btnSound" aria-pressed="true" title="音效" aria-label="音效"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></svg></button>
+      <button id="btnHelp" title="玩法说明" aria-label="玩法说明">?</button>
+    </header>
+    <main>
+      <section class="stage-col">
+        <div class="land">
+          <div class="hud">
+            <div><span>镇民</span><strong id="hudPop"></strong><small id="hudMoodAvg"></small></div>
+            <div><span>镇库</span><strong id="hudCoins"></strong><small id="hudGrain"></small></div>
+            <div><span>繁荣</span><strong id="hudPros"></strong><small id="hudBldCnt"></small></div>
+            <div><span>镇志</span><strong id="hudYear"></strong><small id="hudSeason"></small></div>
+          </div>
+          <div class="map">
+            <canvas id="townCanvas" width="840" height="440" aria-label="后山镇，点选镇民查看心声"></canvas>
+            <div id="examBanner" class="hidden">
+              <b>十年镇志</b><h2 id="examTitle"></h2><p id="examDesc"></p>
+              <button id="btnSubmitScore" class="primary">提交繁荣榜</button>
+              <button id="btnContinueEndless">继续观察</button>
+            </div>
+          </div>
+          <div class="strip">
+            <span id="weatherPill"></span>
+            <span id="inspectPill">点镇民听听心声</span>
+            <button id="btnPause" aria-label="暂停时间">Ⅱ</button>
+            <button id="btnSpeed" title="调整时间流速">1×</button>
+          </div>
+        </div>
+        <div class="powers-dock">
+          <button id="btnRain"><canvas></canvas><span>唤雨<small>余粮 +22</small></span></button>
+          <button id="btnBonfire"><canvas></canvas><span>篝火<small>心情 +10</small></span></button>
+          <button id="btnTeaParty"><canvas></canvas><span>茶会<small>牵线结伴</small></span></button>
+          <button id="btnRecruit"><canvas></canvas><span>招募<small>85 早币</small></span></button>
+        </div>
+      </section>
+      <aside>
+        <section class="council">
+          <div class="line"><h2 id="councilName">当季议事</h2><span id="councilTime"></span></div>
+          <div id="councilBody"></div>
+          <p id="councilLog" aria-live="polite"></p>
+        </section>
+        <section class="roster">
+          <div class="line"><h2>镇民手册</h2><small>点选查看</small></div>
+          <ul id="rosterList"></ul>
+        </section>
+        <section class="game-mode">
+          <div id="modeSeg"><button data-mode="free" class="seg">自由演化</button><button data-mode="daily" class="seg">每日同种</button></div>
+          <small id="modeBadge"></small>
+        </section>
+      </aside>
+      <section class="ledger">
+        <nav aria-label="镇务"><button data-tab="bldGrid" class="active">营建</button><button data-tab="chronicleList">编年史</button><button data-tab="leaders">繁荣榜</button></nav>
+        <div id="bldGrid"></div>
+        <ul id="chronicleList" class="hidden" aria-live="polite"></ul>
+        <div id="leaders" class="hidden">
+          <div class="line"><h2 id="boardMeta">十年繁荣总榜</h2><button id="btnRefreshBoard">刷新</button></div>
+          <ol id="boardList"></ol><small id="boardMine"></small>
+        </div>
+      </section>
+    </main>
+    <div id="infoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <section>
+        <b id="imKicker"></b>
+        <h2 id="imTitle"></h2>
+        <p id="imBody"></p>
+        <button id="btnCancel" class="hidden">取消</button>
+        <button id="btnImOk" class="primary">知道了</button>
+      </section>
+    </div>
+  </div>
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="village.js?v=2.0.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

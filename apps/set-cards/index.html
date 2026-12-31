@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>找规律卡牌</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <button type="button" id="btnHome" class="icon-btn" title="返回一起玩" aria-label="返回一起玩">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <div class="brand">
+        <h1>找规律卡牌 <span class="brand-tag">三枚成组</span></h1>
+        <p id="topSub" class="sub-info">入门三属性 · 清盘冲刺</p>
+      </div>
+      <div class="top-actions">
+        <span id="dailyLimitPill" class="limit-pill hidden" title="每日同种每日限开 3 局">今日 3/3</span>
+        <button type="button" id="btnNewGame" class="pill-btn">换局</button>
+        <button type="button" id="btnSound" class="icon-btn" aria-pressed="true" title="音效" aria-label="音效">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+        </button>
+        <button type="button" id="btnHelp" class="icon-btn" title="规则说明" aria-label="规则说明">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2-2.5 3.8M12 17h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="hud-strip" aria-label="对局数据">
+      <div class="hud-box score">
+        <span>当前得分</span>
+        <strong id="hudScore">0</strong>
+        <small id="hudCombo">连击 ×1.0</small>
+      </div>
+      <div class="hud-box timer">
+        <span id="hudTimeLabel">已用时间</span>
+        <strong id="hudTime">00:00</strong>
+        <small id="hudFound">已找 0 组</small>
+      </div>
+      <div class="hud-box deck">
+        <span>牌堆进度</span>
+        <strong id="hudDeck">15 张余牌</strong>
+        <small id="hudBoardSets">场上可凑组合</small>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <section class="board-col">
+        <div class="panel board-panel">
+          <div class="commission" aria-live="polite">
+            <div><span>本轮加分</span><strong id="goalName"></strong></div>
+            <b id="goalPrize"></b>
+            <div class="seals"><span id="sealCount"></span><strong id="seals" aria-hidden="true"></strong></div>
+          </div>
+          <div id="cardGrid" class="card-grid" role="group" aria-label="桌面卡牌"></div>
+          <div class="board-toolbar">
+            <p id="diagMsg" class="diag-msg" role="status">点选 3 张牌，每项属性须全同或各异。</p>
+            <div class="tool-btns">
+              <button type="button" id="btnHint" class="sm-btn">提示一张</button>
+              <button type="button" id="btnDeal3" class="sm-btn secondary">+3 补牌</button>
+            </div>
+          </div>
+
+          <div id="finishZone" class="finish-zone hidden">
+            <p id="finKicker" class="kicker">本局结算</p>
+            <h2 id="finTitle">全部规律找齐！</h2>
+            <p id="finSummary" class="fin-summary"></p>
+            <p id="finUnlock" class="unlock-banner hidden"></p>
+            <div class="modal-actions">
+              <button type="button" id="btnSubmitScore" class="primary">提交分数冲榜</button>
+              <button type="button" id="btnPlayAgain">再来一局</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-col">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>模式与解锁</h3>
+            <span id="unlockCount" class="muted-inline">1/4 模式</span>
+          </div>
+          <div class="seg-row" id="modeSeg">
+            <button type="button" data-mode="easy" class="seg active">入门(27张)</button>
+            <button type="button" data-mode="medium" class="seg">🔒 标准(81张)</button>
+            <button type="button" data-mode="daily" class="seg">🔒 每日同种</button>
+            <button type="button" data-mode="hard" class="seg">🔒 极速60秒</button>
+          </div>
+          <p id="modeDesc" class="hint-line">入门局仅 3 个属性（全实心），完成一局即可解锁「标准 81 张」与「每日同种」！</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>牌面皮肤</h3>
+            <span id="skinCount" class="muted-inline">1/4 套</span>
+          </div>
+          <div class="seg-row skin-row" id="skinSeg">
+            <button type="button" data-skin="classic" class="seg active">经典波普</button>
+            <button type="button" data-skin="sakura" class="seg">🔒 江城樱雪</button>
+            <button type="button" data-skin="neon" class="seg">🔒 赛博霓虹</button>
+            <button type="button" data-skin="zaoke" class="seg">🔒 过早烟火</button>
+          </div>
+          <p id="skinHint" class="hint-line">累计找出 20 组解锁「江城樱雪」，达成 4 连击解锁「赛博霓虹」。</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>最近找到的组合</h3>
+            <span id="totalSetsStat" class="muted-inline">累计 0 组</span>
+          </div>
+          <div id="recentSets" class="recent-sets">
+            <span class="empty-note">暂未消出组合，先凑第一组吧！</span>
+          </div>
+        </div>
+
+        <div class="panel board-list-panel">
+          <div class="panel-head">
+            <h3>排行榜</h3>
+            <div class="head-actions">
+              <button type="button" id="btnAutoSubmit" class="text-btn" aria-pressed="false">自动提交</button>
+              <button type="button" id="btnRefreshBoard" class="text-btn">刷新</button>
+            </div>
+          </div>
+          <p id="boardMeta" class="hint-line">按单局最终得分排名</p>
+          <ol id="boardList" class="board-list"></ol>
+          <p id="boardMine" class="hint-line"></p>
+        </div>
+      </aside>
+    </main>
+
+    <div id="setupModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <div class="modal-card">
+        <p class="kicker">找规律卡牌</p>
+        <h2 id="setupTitle">新开一局</h2>
+        <p class="modal-desc">选出 3 张牌，使形状、颜色、数量、填充在每一项上要么全一样、要么全不同。</p>
+        <div class="setup-block">
+          <label>选择模式</label>
+          <div class="seg-row" id="modalModeSeg">
+            <button type="button" data-mode="easy" class="seg active">入门(27张)</button>
+            <button type="button" data-mode="medium" class="seg">🔒 标准(81张)</button>
+            <button type="button" data-mode="daily" class="seg">🔒 每日同种</button>
+            <button type="button" data-mode="hard" class="seg">🔒 极速60秒</button>
+          </div>
+          <p id="modalHint" class="tier-hint">入门模式无需记忆太多规则，通关一局立即解锁完整 81 张与每日同种！</p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btnStartNew" class="primary">开始发牌</button>
+          <button type="button" id="btnResume" class="hidden">继续本局</button>
+          <button type="button" id="btnCloseSetup" class="text-btn hidden">返回</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="infoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <div class="modal-card">
+        <p id="imKicker" class="kicker">规则图解</p>
+        <h2 id="imTitle">3 秒看懂 SET 规律</h2>
+        <div id="imBody" class="im-body"></div>
+        <div class="modal-actions">
+          <button type="button" id="btnImOk" class="primary">明白了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>江城小卖部</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <button type="button" id="btnHome" class="icon-btn" title="返回一起玩" aria-label="返回一起玩">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <div class="brand">
+        <h1>江城小卖部</h1>
+        <p id="topSub" class="sub-info">江岸初夏 · 第 1/7 天 · 备货中</p>
+      </div>
+      <div class="top-actions">
+        <span id="dailyLimitPill" class="limit-pill hidden" title="每日同种每日限开 3 局">今日 3/3</span>
+        <button type="button" id="btnNewGame" class="pill-btn">新局</button>
+        <button type="button" id="btnSound" class="icon-btn" aria-pressed="true" title="音效" aria-label="音效">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+        </button>
+        <button type="button" id="btnHelp" class="icon-btn" title="玩法说明" aria-label="玩法说明">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2-2.5 3.8M12 17h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="hud-strip" aria-label="小卖部核心指标">
+      <div class="hud-card wallet">
+        <span>早币钱包</span>
+        <strong id="hudCash">¥360</strong>
+        <small id="hudNetWorth">总资产 ¥360</small>
+      </div>
+      <div class="hud-card rep">
+        <span>江城口碑</span>
+        <strong id="hudRep">55</strong>
+        <small id="hudRepDesc">街坊点赞</small>
+      </div>
+      <div class="hud-card shop-lv">
+        <span>门店规模</span>
+        <strong id="hudShopLv">Lv1 凌波门小摊</strong>
+        <small id="hudShelves">4 格货架</small>
+      </div>
+      <div class="hud-card weather">
+        <span>江城气象</span>
+        <strong id="hudWeather">🌸 东湖樱花风</strong>
+        <small id="hudForecast">1/7天 · 自由局</small>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <section class="stage-col">
+        <!-- Animated Wuhan Riverfront Convenience Store Panorama -->
+        <div class="scene-wrap">
+          <canvas id="sceneCanvas" width="1680" height="720" role="img" aria-label="武汉江滩江城小卖部实景动画"></canvas>
+          <div class="scene-overlay-top">
+            <span id="synergyBadge" class="scene-pill">凑齐过早/夜宵套餐可享加成</span>
+            <span id="comboBadge" class="scene-pill combo hidden">闪电连击 ×1</span>
+          </div>
+          <div id="floatLayer" class="float-layer" aria-hidden="true"></div>
+
+          <!-- Rush Mode Floating Order Card -->
+          <div id="rushHud" class="rush-hud hidden">
+            <div class="rush-top">
+              <span id="rushTimeLabel">营业中 · 剩 18s</span>
+              <div class="rush-bar"><i id="rushBarFill"></i></div>
+              <button type="button" id="btnRushBoost" class="chip-btn">🔔 摇铃揽客</button>
+              <button type="button" id="btnSpeed" class="chip-btn">1×</button>
+            </div>
+            <div id="vipOrderCard" class="vip-card hidden">
+              <div class="vip-info">
+                <span class="vip-tag" id="vipTag">限时急单</span>
+                <strong id="vipText">东湖骑友急要「老武汉咸伙计」×1</strong>
+                <div class="vip-timer"><i id="vipTimerBar"></i></div>
+              </div>
+              <button type="button" id="btnServeVip" class="primary vip-btn">闪电递货</button>
+            </div>
+          </div>
+        </div>
+
+        <section id="menuBar" class="menu-bar" aria-label="三时套餐">
+          <div class="menu-summary">
+            <h3>三时套餐</h3>
+            <small id="menuNote">点套餐备货 · 连续出餐最高加价 45%</small>
+            <button type="button" id="reserveToggle" aria-pressed="true">留货</button>
+          </div>
+          <div id="setMeals" class="meal-list"></div>
+        </section>
+        <!-- Phase A: Stocking Workbench -->
+        <div id="stockZone" class="workbench">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h3>货架陈列 <span id="shelfCountLabel" class="muted-inline">(0/4 格)</span></h3>
+                <p id="forecastTip" class="hint-line">今日预判：樱花春风柔和，建议备齐热干面、遮阳帽与野餐垫。</p>
+              </div>
+              <div class="head-actions">
+                <button type="button" id="btnExpandShop" class="secondary sm-btn">扩建门店 (¥420)</button>
+                <button type="button" id="btnAutoStock" class="sm-btn">一键配货</button>
+                <button type="button" id="btnOpenBusiness" class="primary open-cta">开门迎客</button>
+              </div>
+            </div>
+            <div id="shelfGrid" class="shelf-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h3>汉正早市 <span class="muted-inline">选购单品 · 现做商品当晚六折清仓</span></h3>
+
+            </div>
+            <div id="marketGrid" class="market-grid"></div>
+          </div>
+        </div>
+
+        <!-- Phase C: Day Report / Settlement Card -->
+        <div id="reportZone" class="panel report-zone hidden">
+          <div class="report-head">
+            <div>
+              <p id="repKicker" class="kicker">今日打烊</p>
+              <h2 id="repTitle">第 1 天营业日报</h2>
+            </div>
+            <button type="button" id="btnNextDay" class="primary">进入第 2 天</button>
+          </div>
+          <div id="repStats" class="rep-stats"></div>
+          <p id="repUnlockNote" class="unlock-banner hidden"></p>
+          <p id="repBody" class="rep-body"></p>
+          <div id="gameOverActions" class="modal-actions hidden">
+            <button type="button" id="btnSubmitScore" class="primary">提交钱包冲榜</button>
+            <button type="button" id="btnPlayAgain">再来一局</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side-col">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>玩法与季候</h3>
+            <span id="tierUnlockBadge" class="muted-inline">1/3 阶</span>
+          </div>
+          <div class="seg-row" id="modeSeg">
+            <button type="button" data-mode="free" class="seg active">自由经营</button>
+            <button type="button" data-mode="daily" class="seg">每日同种 (限3次)</button>
+          </div>
+          <div class="seg-row tier-row" id="tierSeg">
+            <button type="button" data-tier="easy" class="seg active">江岸初夏</button>
+            <button type="button" data-tier="medium" class="seg">🔒 火炉盛夏</button>
+            <button type="button" data-tier="hard" class="seg">🔒 灯光夜市</button>
+          </div>
+          <p id="modeNote" class="hint-line">7 天一局核算总资产；每日同种每天限制开局 3 次，同天社友天气完全一致。</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>汉味图鉴 &amp; 称号</h3>
+            <span id="catalogCount" class="muted-inline">6/12 种</span>
+          </div>
+          <div id="catalogGrid" class="catalog-strip"></div>
+          <div id="titleWall" class="title-wall"></div>
+        </div>
+
+        <div class="panel log-panel">
+          <h3>江滩流水</h3>
+          <ul id="logList" class="log-list" aria-live="polite"></ul>
+        </div>
+
+        <div class="panel board-panel">
+          <div class="panel-head">
+            <h3>江城钱包榜</h3>
+            <div class="head-actions">
+              <button type="button" id="btnAutoSubmit" class="text-btn" aria-pressed="false">自动提交</button>
+              <button type="button" id="btnRefreshBoard" class="text-btn">刷新</button>
+            </div>
+          </div>
+          <p id="boardMeta" class="hint-line">按 7 天结业总资产排名</p>
+          <ol id="boardList" class="board-list"></ol>
+          <p id="boardMine" class="hint-line"></p>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Modals -->
+    <div id="setupModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <div class="modal-card">
+        <p class="kicker">武汉江滩小店经营模拟</p>
+        <h2 id="setupTitle">江城小卖部</h2>
+        <p class="modal-desc">清晨去汉正早市看天进货，过早热干面配咸伙计、夜宵鸭脖配小龙虾，7 天后比拼谁是江城首富！</p>
+        <div class="setup-block">
+          <label>选择模式</label>
+          <div class="seg-row" id="modalModeSeg">
+            <button type="button" data-mode="free" class="seg active">自由经营</button>
+            <button type="button" data-mode="daily" class="seg">每日同种 (限3次)</button>
+          </div>
+        </div>
+        <div class="setup-block">
+          <label>选择江城季候（总资产解锁）</label>
+          <div class="seg-row" id="modalTierSeg">
+            <button type="button" data-tier="easy" class="seg active">江岸初夏</button>
+            <button type="button" data-tier="medium" class="seg">🔒 火炉盛夏</button>
+            <button type="button" data-tier="hard" class="seg">🔒 灯光夜市</button>
+          </div>
+          <p id="modalTierHint" class="tier-hint"></p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="btnStartNew" class="primary">揭篷进货</button>
+          <button type="button" id="btnResume" class="hidden">继续营业</button>
+          <button type="button" id="btnCloseSetup" class="text-btn hidden">返回</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="infoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <div class="modal-card">
+        <p id="imKicker" class="kicker">店长手册</p>
+        <h2 id="imTitle">江城小卖部怎么玩</h2>
+        <div id="imBody" class="im-body"></div>
+        <div class="modal-actions">
+          <button type="button" id="btnImOk" class="primary">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

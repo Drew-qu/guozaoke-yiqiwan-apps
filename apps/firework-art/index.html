@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>花火绘</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <button type="button" id="btnHome" class="icon-btn" title="返回一起玩" aria-label="返回一起玩">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <div class="brand">
+        <h1>花火绘 <span class="brand-tag">江城 · 花火祭</span></h1>
+        <p id="topSub" class="sub-info">自由绘 · 画一笔绽放一朵专属花火</p>
+      </div>
+      <div class="top-actions">
+        <span id="sparkPill" class="spark-pill" title="星火币">✨ 150</span>
+        <span id="dailyLimitPill" class="limit-pill hidden" title="每日同种每日限 3 局">今日 3/3</span>
+        <button type="button" id="btnSound" class="icon-btn" aria-pressed="true" title="音效" aria-label="音效">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+        </button>
+        <button type="button" id="btnHelp" class="icon-btn" title="玩法说明" aria-label="玩法说明">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2-2.5 3.8M12 17h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <section class="canvas-col">
+        <div class="sky-wrap">
+          <canvas id="skyCanvas" width="840" height="500" role="img" aria-label="夜空花火画布，点击或拖拽画出焰火"></canvas>
+
+          <div class="sky-hud-top">
+            <div class="hud-left">
+              <span id="modeBadge" class="sky-pill">自由绘 · 轻点或滑出一笔</span>
+              <span id="comboBadge" class="sky-pill hot hidden">连击 ×1</span>
+            </div>
+            <div class="hud-right">
+              <span id="festTimerPill" class="sky-pill timer hidden">45s · 0 分</span>
+            </div>
+          </div>
+
+          <!-- Festival Fever Meter -->
+          <div id="feverWrap" class="fever-wrap hidden">
+            <span>盛典热力</span>
+            <div class="fever-bar"><i id="feverFill"></i></div>
+          </div>
+
+          <div id="festResult" class="fest-result hidden">
+            <p class="kicker" id="frKicker">烟花祭落幕</p>
+            <h2 id="frTitle">盛典得分 0</h2>
+            <p id="frSummary" class="fr-desc"></p>
+            <div class="modal-actions">
+              <button type="button" id="btnSubmitScore" class="primary">提交盛典榜</button>
+              <button type="button" id="btnRetryFest">再来一场</button>
+              <button type="button" id="btnBackFree" class="text-btn">回自由画板</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Quick Bar -->
+        <div class="action-bar">
+          <button type="button" id="btnBurstShow" class="secondary">齐放一轮</button>
+          <button type="button" id="btnSnapshot" class="primary">拍明信片</button>
+          <button type="button" id="btnClearSky">净空重画</button>
+          <button type="button" id="btnStartFest" class="fest-cta">烟花祭</button>
+        </div>
+        <section class="sequence">
+          <div class="panel-head"><h3>我的花火谱</h3><span class="muted-inline" id="trackTip">记录最近四笔，可反复演出</span></div>
+          <div class="scoreline">
+            <div id="tracks"></div>
+            <button id="playTrack" disabled>连放</button>
+            <button id="syncTrack" disabled>合放</button>
+          </div>
+        </section>
+        <div id="challengeTip" class="hidden" aria-live="polite"></div>
+      </section>
+
+      <aside class="side-col">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>选择模式</h3>
+            <span id="unlockStat" class="muted-inline">可随时切换</span>
+          </div>
+          <div class="seg-row" id="modeSeg">
+            <button type="button" data-mode="free_draw" class="seg active">自由绘</button>
+            <button type="button" data-mode="fest_free" class="seg">烟花祭</button>
+            <button type="button" data-mode="fest_daily" class="seg">每日同种</button>
+          </div>
+          <p id="modeDesc" class="hint-line">画一笔放一朵！支持点击「拍下夜景图」生成长按可保存的江城花火明信片。</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>焰火配方</h3>
+          </div>
+          <div id="shellGrid" class="chips-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>取景地</h3>
+          </div>
+          <div id="skylineGrid" class="chips-grid"></div>
+        </div>
+
+        <div class="panel board-panel">
+          <div class="panel-head">
+            <h3>烟花祭盛典榜</h3>
+            <div class="head-actions">
+              <button type="button" id="btnRefreshBoard" class="text-btn">刷新</button>
+            </div>
+          </div>
+          <p id="boardMeta" class="hint-line">45 秒精准点爆 / 划爆引信比高分</p>
+          <ol id="boardList" class="board-list"></ol>
+          <p id="boardMine" class="hint-line"></p>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Snapshot Share Card Modal -->
+    <div id="snapModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="snapTitle">
+      <div class="modal-card snap-card">
+        <p class="kicker">江城花火留念卡</p>
+        <h2 id="snapTitle">长按或右键保存分享</h2>
+        <div class="snap-preview-box">
+          <img id="snapImg" alt="生成的水岸花火夜景明信片">
+        </div>
+        <p class="hint-line">长按图片或使用右键保存。</p>
+        <div class="modal-actions">
+          <button type="button" id="btnCloseSnap" class="primary">继续画花火</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Help / Info Modal -->
+    <div id="infoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <div class="modal-card">
+        <p id="imKicker" class="kicker">花火手册</p>
+        <h2 id="imTitle">花火绘怎么玩</h2>
+        <div id="imBody" class="im-body"></div>
+        <div class="modal-actions">
+          <button type="button" id="btnImOk" class="primary">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="river.js?v=2.0.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

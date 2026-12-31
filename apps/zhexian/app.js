@@ -1,8 +1,23 @@
 (async function () {
   'use strict';
 
+  var sdk = window.Yiqiwan || {
+    ready: async function () { return {theme:'dark'}; },
+    on: function () {},
+    storage: {
+      get: async function (key) { return JSON.parse(localStorage.getItem(key)); },
+      set: async function (key, value) { localStorage.setItem(key, JSON.stringify(value)); }
+    },
+    scores: {
+      me: async function () { return {loggedIn:false}; },
+      list: async function () { return {items:[]}; }
+    },
+    ui: { showTutorial: function () { return Promise.reject(); } }
+  };
+  var muted = false, platformMuted = false;
   var BOARD_ID_CAMPAIGN = 'path-progress-v3-';
-  var BOARD_ID_DAILY = 'path-dailypack-v3-';
+  // The former daily prefix exceeded the 32-character platform limit.
+  var BOARD_ID_DAILY = 'path-d-';
   var POLL_MS = 20000;
   var SAVE_KEY = 'progress.v5';
   var AUTO_NEXT_DELAY = 800;
@@ -11,6 +26,7 @@
   var GEOM_EPS = 0.75;
   var PENTATONIC = [0, 2, 4, 7, 9];
   var RULES = {
+    stars: { id: 'stars', label: '星图', hint: '从 1 出发，按序经过数字，星芒可穿插，最后抵达末号。连满全图且线段不交叉。' },
     free: { id: 'free', label: '折线', hint: '自由连线，不交叉；可有墙与起终点' },
     euler: { id: 'euler', label: '描边', hint: '沿灰色轨道走完每条边，点可重复' },
     grid: { id: 'grid', label: '填格', hint: '只能上下左右相邻，一笔填满空格' }
@@ -62,7 +78,7 @@
   var allLevels = [];
   var levels = [];
   var mode = 'campaign';
-  var rulePack = 'free';
+  var rulePack = 'stars';
   var difficulty = 'normal';
   var autoNext = false;
   var autoSubmit = false;
@@ -119,6 +135,7 @@
 
   function blankUnlock() {
     return {
+      stars: { easy: 0, normal: 0, hard: 0 },
       free: { easy: 0, normal: 0, hard: 0 },
       euler: { easy: 0, normal: 0, hard: 0 },
       grid: { easy: 0, normal: 0, hard: 0 }
@@ -128,6 +145,7 @@
   function blankStats() {
     function one() { return { totalMs: 0, totalUndos: 0, clears: 0 }; }
     return {
+      stars: { easy: one(), normal: one(), hard: one() },
       free: { easy: one(), normal: one(), hard: one() },
       euler: { easy: one(), normal: one(), hard: one() },
       grid: { easy: one(), normal: one(), hard: one() }
@@ -186,6 +204,10 @@
   }
 
   function filterLevelsForDifficulty() {
+    if (rulePack === 'stars') {
+      levels = Array.from({ length: 8 }, function(_, n) { return starLevel('atlas', n); });
+      return;
+    }
     levels = allLevels.filter(function (lvl) {
       if ((lvl.rule || 'free') !== rulePack) return false;
       return (lvl.diff || 'normal') === difficulty;
@@ -292,12 +314,19 @@
     var seed = 'daily-free-' + dateStr + '-' + difficulty + '-' + seq;
     var rand = mulberry32(hashString(seed));
     var pts = scatterPoints(rand, cfg.dailyMin + Math.floor(rand() * cfg.dailySpan), cfg.minSep);
+    // A monotone, wall-free route between the fixed endpoints backs every deal.
+    pts.sort(function(a,b){return a[0]-b[0] || a[1]-b[1];});
     var lvl = { id: seed, name: '每日折线 ' + (seq + 1), rule: 'free', points: pts, motif: '散点', diff: difficulty };
     lvl.par = estimatePar(pts);
     if (pts.length >= 5) {
       lvl.start = 0;
       lvl.end = pts.length - 1;
-      lvl.walls = makeProcWalls(rand, pts, difficulty === 'hard' ? 2 : 1);
+      function xy(pair) { return {x:pair[0],y:pair[1]}; }
+      lvl.walls = makeProcWalls(rand, pts, difficulty === 'hard' ? 2 : 1).filter(function(w){
+        return !pts.some(function(p,i) {
+          return i && properIntersect(xy(pts[i-1]), xy(p), xy(w[0]), xy(w[1]));
+        });
+      });
     }
     return lvl;
   }
@@ -319,9 +348,10 @@
     var edges = [];
     for (i = 0; i < n; i++) {
       edges.push([i, (i + 1) % n]);
-      edges.push([i, n]);
+
     }
-    if (rand() > 0.4) edges.push([0, Math.floor(n / 2)]);
+    // Ring plus two spokes has exactly two odd vertices, beginning at 0.
+    edges.push([0, n], [n, 1 + Math.floor(rand() * (n - 1))]);
     return {
       id: seed, name: '每日描边 ' + (seq + 1), rule: 'euler', points: pts, edges: edges,
       motif: '日轨', par: edges.length, diff: difficulty, start: 0
@@ -335,20 +365,23 @@
     var rows = cols;
     var blocked = [];
     var holes = difficulty === 'easy' ? 2 : (difficulty === 'hard' ? 8 : 5);
-    var r, c, k, seen = {};
-    for (k = 0; k < holes; k++) {
-      r = Math.floor(rand() * rows);
-      c = Math.floor(rand() * cols);
-      if ((r === 0 && c === 0) || seen[r + ',' + c]) continue;
-      seen[r + ',' + c] = true;
-      blocked.push([r, c]);
+    // Grow a path from a serpentine traversal by reversing a contiguous
+    // tail at each orthogonal neighbour. The retained prefix is always playable.
+    var route = [], cells = [];
+    for (var r=0; r<rows; r++) {
+      for (var c=0; c<cols; c++) route.push([r, r%2 ? cols-1-c : c]);
     }
-    var cells = [];
-    for (r = 0; r < rows; r++) {
-      for (c = 0; c < cols; c++) {
-        if (!seen[r + ',' + c]) cells.push([r, c]);
-      }
+    for (var k=0; k<route.length; k++) {
+      var end = route[route.length-1];
+      var turns = route.map(function(_,i){return i;}).filter(function(i) {
+        return i<route.length-2 && Math.abs(route[i][0]-end[0])+Math.abs(route[i][1]-end[1])===1;
+      });
+      if (!turns.length) break;
+      var cut = turns[Math.floor(rand()*turns.length)]+1;
+      route = route.slice(0,cut).concat(route.slice(cut).reverse());
     }
+    blocked = route.splice(route.length-holes);
+    cells = route;
     return {
       id: seed, name: '每日填格 ' + (seq + 1), rule: 'grid', cols: cols, rows: rows,
       blocked: blocked, cells: cells, startCell: [0, 0], motif: '日格',
@@ -356,7 +389,67 @@
     };
   }
 
+  // The vertices follow a known non-intersecting route. Number only its waypoints
+  // so players can weave between them any way they like.
+  function starLevel(series, n) {
+    var key = series + '-' + difficulty + '-' + n;
+    var rng = mulberry32(hashString(key));
+    var easy = difficulty==='easy', hard = difficulty==='hard';
+    var motifs = ['天鹅渡','风帆座','海豚跃','鹿角星','银月弓','灯塔岸','玉兔影','北斗湾'];
+    // Hand-drawn constellations. Hard charts add a star to each of the four
+    // longest spans. Easy charts retain just a six-point continuous section.
+    var charts = [
+      [[10,61],[31,43],[42,13],[57,34],[86,30],[68,61],[55,88],[29,73]],
+      [[12,64],[40,61],[45,11],[75,50],[54,50],[52,65],[90,65],[73,84],[28,84]],
+      [[7,55],[28,32],[48,18],[76,24],[92,41],[70,47],[62,72],[51,49],[26,56],[12,82]],
+      [[7,30],[15,49],[35,56],[23,15],[46,58],[49,88],[67,57],[82,15],[80,46],[94,40]],
+      [[67,9],[38,13],[14,42],[17,71],[46,89],[83,76],[52,70],[40,51],[48,25]],
+      [[9,81],[29,77],[40,42],[35,31],[51,10],[68,31],[62,42],[74,77],[91,81]],
+      [[8,49],[27,34],[33,7],[45,32],[61,10],[55,44],[80,50],[91,76],[48,90],[25,76]],
+      [[9,75],[19,49],[39,45],[52,30],[68,20],[91,36],[77,66],[54,58],[49,88]]
+    ];
+    var atlas = series === 'atlas';
+    var shape = atlas ? n : Math.floor(rng()*charts.length);
+    var pts = charts[shape].slice();
+    if (easy) pts = pts.slice(0,6);
+    if (hard) {
+      for(var step=0;step<4;step++) {
+        var longest=0, split=0;
+        for(var j=1;j<pts.length;j++) {
+          var span=dist2d(pts[j-1],pts[j]);
+          if(span>longest){longest=span;split=j;}
+        }
+        var a=pts[split-1], b=pts[split];
+        pts.splice(split,0,[(a[0]+b[0])/2,(a[1]+b[1])/2]);
+      }
+    }
+    if (!atlas) {
+      var flipX=rng()<.5, flipY=rng()<.5, swap=rng()<.5;
+      if(rng()<.5)pts.reverse();
+      pts=pts.map(function(p){
+        var x=flipX?100-p[0]:p[0],y=flipY?100-p[1]:p[1];
+        return swap?[y,x]:[x,y];
+      });
+    }
+    var order=[],length=0,count=pts.length;
+    for(var i=0;i<count;i++){
+      if(i)length+=dist2d(pts[i-1],pts[i]);
+      if(i===count-1 || (i<count-2 && i%(hard?3:2)===0)) order.push(i);
+    }
+    return {id:key,rule:'stars',name:motifs[shape],diff:difficulty,
+      points:pts,order:order,start:0,end:count-1,par:length};
+  }
+
+  function nextBeacon() {
+    return (levelMeta.order || []).find(function(i){return !pathHasPoint(i);});
+  }
+
+  function inOrder(idx) {
+    return !levelMeta.order || levelMeta.order.indexOf(idx)<0 || idx===nextBeacon();
+  }
+
   function makeDailyLevel(dateStr, seq) {
+    if (rulePack==='stars') return starLevel(dateStr,seq);
     if (rulePack === 'euler') return makeDailyEuler(dateStr, seq);
     if (rulePack === 'grid') return makeDailyGrid(dateStr, seq);
     return makeDailyFree(dateStr, seq);
@@ -421,12 +514,12 @@
     theme.done = ink.getPropertyValue('--point-done').trim() || theme.done;
     theme.accent = ink.getPropertyValue('--accent').trim() || theme.accent;
     theme.danger = ink.getPropertyValue('--danger').trim() || theme.danger;
-    theme.dark = document.documentElement.dataset.theme === 'dark';
+    theme.dark = true;
   }
 
   function hitRadius() {
     var cfg = diffCfg();
-    return Math.max(cfg.hitMin, cssSize * cfg.hitRatio);
+    return Math.max(22, cfg.hitMin, cssSize * cfg.hitRatio);
   }
 
   function cross(ax, ay, bx, by) { return ax * by - ay * bx; }
@@ -506,7 +599,8 @@
   }
 
   function respectsEndpoints(toIdx, nextLen) {
-    if (levelMeta.rule !== 'free') return true;
+    if (!inOrder(toIdx)) return false;
+    if (levelMeta.rule !== 'free' && levelMeta.rule !== 'stars') return true;
     if (levelMeta.end != null) {
       if (toIdx === levelMeta.end && nextLen < points.length) return false;
       if (nextLen === points.length && toIdx !== levelMeta.end) return false;
@@ -606,6 +700,8 @@
   }
 
   function syncSettingsUi() {
+    document.getElementById('btnRuleStars').classList.toggle('active',rulePack==='stars');
+    document.getElementById('btnMute').textContent = muted || platformMuted ? '静音' : '音效';
     if (els.btnRuleFree) els.btnRuleFree.classList.toggle('active', rulePack === 'free');
     if (els.btnRuleEuler) els.btnRuleEuler.classList.toggle('active', rulePack === 'euler');
     if (els.btnRuleGrid) els.btnRuleGrid.classList.toggle('active', rulePack === 'grid');
@@ -619,7 +715,7 @@
     els.btnCampaign.classList.toggle('active', mode === 'campaign');
     els.btnDaily.classList.toggle('active', mode === 'daily');
     if (els.levelPoolHint) {
-      els.levelPoolHint.textContent = ruleCfg().hint + ' · 每日 3 题 · 三玩法分榜';
+      els.levelPoolHint.textContent = ruleCfg().hint + ' · 每日三题';
     }
   }
 
@@ -698,6 +794,7 @@
     var title = lvl.motif || lvl.name || '';
     var meta = emptyMeta();
     meta.id = lvl.id;
+    meta.order = lvl.order;
     meta.name = nameOverride || lvl.name;
     meta.title = title;
     meta.rule = rule;
@@ -778,7 +875,7 @@
   function layout(resetLevel) {
     var parent = canvas.parentElement;
     var rect = parent ? parent.getBoundingClientRect() : canvas.getBoundingClientRect();
-    var next = Math.max(160, Math.floor(Math.min(rect.width - 16, rect.height - 36)));
+    var next = Math.max(160, Math.floor(rect.width));
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     cssSize = next;
     canvas.width = Math.round(cssSize * dpr);
@@ -791,6 +888,7 @@
   }
 
   function ensureAudio() {
+    if (muted || platformMuted) return null;
     if (!audioCtx) {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
@@ -847,7 +945,7 @@
   }
 
   function rateStars() {
-    if (levelMeta.rule === 'euler') {
+    if (levelMeta.rule === 'euler' || levelMeta.rule === 'stars') {
       if (undos === 0) return 3;
       if (undos <= 2) return 2;
       return 1;
@@ -865,21 +963,98 @@
     return 1;
   }
 
+  // A fixed sky per puzzle. Repaint only the small moving layer on pointer moves.
+  var skyCache = document.createElement('canvas');
+  var skyKey = '';
   function drawAtmosphere() {
-    var g = ctx.createLinearGradient(0, 0, 0, cssSize);
-    var dark = theme.dark;
-    if (dark) {
-      g.addColorStop(0, '#1a2a30'); g.addColorStop(0.45, '#152328'); g.addColorStop(1, '#10191d');
-    } else {
-      g.addColorStop(0, '#eaf4f1'); g.addColorStop(0.42, '#f4efe4'); g.addColorStop(1, '#d7ebe6');
+    var key = [levelMeta.id,cssSize,dpr].join(':');
+    if (key !== skyKey) {
+      skyKey = key;
+      skyCache.width = canvas.width; skyCache.height = canvas.height;
+      var g = skyCache.getContext('2d');
+      g.scale(skyCache.width/640,skyCache.height/640);
+      var rand = mulberry32(hashString(key.split(':')[0] || 'sky'));
+      var grad = g.createLinearGradient(0,0,80,640);
+      grad.addColorStop(0,'#091327');grad.addColorStop(.62,'#143654');
+      grad.addColorStop(.88,'#336281');grad.addColorStop(1,'#e19981');
+      g.fillStyle=grad;g.fillRect(0,0,640,640);
+      g.globalCompositeOperation='lighter';
+      for(var j=0;j<72;j++){
+        var x=rand()*790-80, y=490-x*.65+rand()*160-85;
+        var cloud=g.createRadialGradient(x,y,0,x,y,60+rand()*110);
+        cloud.addColorStop(0,j%3===0?'#2c186419':'#00475c17');cloud.addColorStop(1,'#0a285000');
+        g.fillStyle=cloud;g.fillRect(x-170,y-170,340,340);
+      }
+      for(j=0;j<740;j++){
+        x=rand()*640; y=rand()*610;
+        g.fillStyle=j%2?'#ffdfb7':'#abdaeb';g.globalAlpha=.18+rand()*.58;
+        var size=rand()*1.3+.3;
+        g.beginPath();g.arc(x,y,size,0,Math.PI*2);g.fill();
+        if (j%26===0) { g.fillRect(x-.5,y-4,1,8);g.fillRect(x-3,y-.5,6,1); }
+      }
+      g.globalAlpha=1;g.globalCompositeOperation='source-over';
+      g.strokeStyle='#c8e4e52a';g.lineWidth=1;
+      for(j=1;j<=4;j++) {
+        g.beginPath(); g.arc(320,320,j*73,0,Math.PI*2);g.stroke();
+      }
+      for(j=0;j<120;j++){
+        var a=Math.PI*j/60, r=j%5===0?278:286;
+        g.beginPath();g.moveTo(320+Math.cos(a)*r,320+Math.sin(a)*r);
+        g.lineTo(320+Math.cos(a)*292,320+Math.sin(a)*292);g.stroke();
+      }
+      for(j=0;j<3;j++) {
+        g.fillStyle=['#30506a','#1c324c','#0d1c31'][j];
+        g.beginPath();g.moveTo(0,640);
+        for(x=0;x<=660;x+=15) {
+          y=548+27*j+Math.sin(x*.024+j)*15+Math.sin(x*.049)*5+rand()*13;
+          g.lineTo(x,y);
+        }
+        g.lineTo(650,640);g.closePath();g.fill();
+      }
+      for(j=0;j<85;j++) {
+        x=rand()*660; y=620+rand()*24; var h=10+rand()*39;
+        g.fillStyle='#08162b';g.beginPath();g.moveTo(x,y-h);g.lineTo(x-h*.2,y);g.lineTo(x+h*.2,y);g.fill();
+      }
+      // Crescent and four compass marks are outside the playable sky.
+      g.fillStyle='#ffe7bd';g.beginPath();g.arc(51,48,18,0,2*Math.PI);g.fill();
+      g.fillStyle='#0a182c';g.beginPath();g.arc(58,42,17,0,2*Math.PI);g.fill();
+      g.fillStyle='#ffedcf99';g.font='bold 15px Georgia,serif';g.textAlign='center';
+      g.fillText('N',320,21);g.fillText('E',627,327);g.fillText('W',14,327);g.fillText('S',320,631);
     }
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, cssSize, cssSize);
-    var sun = ctx.createRadialGradient(cssSize * 0.18, cssSize * 0.1, 0, cssSize * 0.18, cssSize * 0.1, cssSize * 0.42);
-    sun.addColorStop(0, dark ? 'rgba(255,210,140,0.18)' : 'rgba(255,236,180,0.55)');
-    sun.addColorStop(1, 'rgba(255,236,180,0)');
-    ctx.fillStyle = sun;
-    ctx.fillRect(0, 0, cssSize, cssSize);
+    ctx.drawImage(skyCache,0,0,cssSize,cssSize);
+  }
+
+  function paintNode(pt, i, r) {
+    var order = (levelMeta.order || []).indexOf(i), linked = pathHasPoint(i);
+    var active = path[path.length-1]===i;
+    var next = order>=0 && i===nextBeacon();
+    var color = active || next ? '#ffcf86' : linked ? '#8ff1de' : '#e4f4f9';
+    var radius = order>=0 ? Math.max(12,r*1.4) : r;
+    ctx.save();
+    ctx.translate(pt.x,pt.y);
+    ctx.shadowColor=color;ctx.shadowBlur=(active || next ? 16 : 6)*dpr;
+    ctx.beginPath();ctx.arc(0,0,radius+3,0,Math.PI*2);
+    ctx.fillStyle='#0b233e';ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=color;ctx.stroke();
+    ctx.shadowBlur=0;
+    if (order >= 0) {
+      ctx.fillStyle=next || linked ? color : '#1e435b';
+      ctx.beginPath();ctx.arc(0,0,radius,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle=next || linked ? '#182b3e' : color;
+      ctx.font='bold '+Math.round(radius*1.32)+'px Georgia,serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(order+1,0,.6);
+    } else {
+      ctx.beginPath();
+      for(var j=0;j<8;j++) {
+        var a=j*Math.PI/4, len=j%2?r*.38:r;
+        ctx.lineTo(Math.cos(a)*len,Math.sin(a)*len);
+      }
+      ctx.fillStyle=color;ctx.fill();
+    }
+    if (active || next) {
+      ctx.beginPath();ctx.arc(0,0,radius+8,0,Math.PI*2);
+      ctx.setLineDash([3,4]);ctx.lineWidth=1.5;ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function drawWalls() {
@@ -1022,9 +1197,9 @@
   }
 
   function draw() {
-    var i, pt, idx, tip, dark, r;
+    var i, tip, r;
     tip = path.length ? points[path[path.length - 1]] : null;
-    dark = theme.dark;
+
     ctx.clearRect(0, 0, cssSize, cssSize);
     drawAtmosphere();
     drawGridBlocks();
@@ -1054,42 +1229,8 @@
     }
 
     r = Math.max(7, cssSize * 0.018);
-    for (i = 0; i < points.length; i++) {
-      pt = points[i];
-      idx = path.indexOf(i);
-      ctx.save();
-      if (idx >= 0) {
-        ctx.shadowColor = idx === path.length - 1 ? theme.strokeGlow : 'rgba(47,158,120,0.35)';
-        ctx.shadowBlur = Math.max(8, cssSize * 0.02);
-      }
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
-      if (idx === 0) ctx.fillStyle = theme.stroke;
-      else if (idx === path.length - 1 && path.length > 1) ctx.fillStyle = theme.done;
-      else if (idx >= 0) ctx.fillStyle = theme.done;
-      else if (levelMeta.rule === 'euler' && path.length && canConnect(path[path.length - 1], i)) ctx.fillStyle = theme.accent;
-      else ctx.fillStyle = dark ? '#d5e4e8' : theme.point;
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      if (idx < 0) {
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = dark ? 'rgba(255,255,255,0.18)' : 'rgba(31,143,134,0.28)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-      if (idx === path.length - 1 && path.length) {
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, r + 7, 0, Math.PI * 2);
-        ctx.strokeStyle = theme.accent;
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      ctx.restore();
-    }
-
+    for (i = 0; i < points.length; i++) paintNode(points[i], i, r);
+    if (levelMeta.order) return;
     if (levelMeta.start != null) drawEndpointBadge(levelMeta.start, 'S', theme.stroke);
     if (levelMeta.end != null) drawEndpointBadge(levelMeta.end, 'E', theme.accent);
   }
@@ -1102,6 +1243,7 @@
   }
 
   function hintForLevel(fallback) {
+    if (levelMeta.order) return '从 1 到 ' + levelMeta.order.length + '，数字按序，星芒穿插，连满不交叉';
     var bits = [ruleCfg().label];
     if (levelMeta.rule === 'free') {
       if (levelMeta.start != null) bits.push('从 S 出发');
@@ -1117,11 +1259,11 @@
 
   function tryAddPoint(idx, opts) {
     opts = opts || {};
-    if (won || idx < 0) return false;
+    if (won || paused || idx < 0) return false;
     ensureAudio();
     if (!path.length) {
       if (levelMeta.start != null && idx !== levelMeta.start) {
-        if (!opts.fromDrag) flashReject('本关必须从 S 点出发');
+        if (!opts.fromDrag) flashReject(levelMeta.order ? '请从 1 号星出发' : '本关必须从 S 点出发');
         return false;
       }
       path = [idx];
@@ -1180,8 +1322,12 @@
         if (!opts.fromDrag) flashReject('这个点已经连过了');
         return false;
       }
+      if (!inOrder(idx)) {
+        flashReject('下一颗编号星是 ' + (levelMeta.order.indexOf(nextBeacon())+1));
+        return false;
+      }
       if (levelMeta.end != null && idx === levelMeta.end && path.length + 1 < points.length) {
-        flashReject('终点 E 必须最后经过');
+        flashReject(levelMeta.order ? '先连完其余星芒，再到末号星' : '终点 E 必须最后经过');
         return false;
       }
       if (levelMeta.end != null && path.length + 1 === points.length && idx !== levelMeta.end) {
@@ -1204,6 +1350,7 @@
       playConnectNote(path.length - 1);
     }
 
+    rejectFlash = 0;
     if (!running) { running = true; startedAt = Date.now(); }
     updateHud();
     draw();
@@ -1240,13 +1387,13 @@
   function checkWin() {
     won = true;
     dragging = false;
-    running = false;
     elapsedMs = currentElapsed();
+    running = false;
     startedAt = 0;
     lastStars = rateStars();
     playWinChime();
     startReveal();
-    var detailExtra = levelMeta.rule === 'free'
+    var detailExtra = levelMeta.rule === 'free' || levelMeta.rule === 'stars'
       ? ('长 ' + pathLengthNorm() + (levelMeta.par ? (' / 标杆 ' + levelMeta.par) : ''))
       : (levelMeta.rule === 'euler' ? ('边 ' + coverTotal()) : ('格 ' + points.length));
     if (els.winStars) els.winStars.textContent = starsGlyph(lastStars);
@@ -1255,6 +1402,7 @@
       starsGlyph(lastStars) + ' · ' + detailExtra +
       ' · ' + formatTime(elapsedMs) + ' · 撤 ' + undos;
     els.winBanner.classList.remove('hidden');
+    els.btnWinNext.textContent = mode==='daily' && dailySeq===DAILY_PACK-1 ? '回生涯' : '下一关';
     els.btnSubmit.disabled = false;
     els.hint.textContent = '过关 · ' + (levelMeta.title || ruleCfg().label) + ' · ' + lastStars + ' 星';
     if (mode === 'campaign' && levelIndex >= unlockedForDiff()) setUnlocked(levelIndex + 1);
@@ -1340,17 +1488,17 @@
 
   async function persistProgress() {
     progress.settings = {
-      rulePack: rulePack, difficulty: difficulty, autoNext: autoNext, autoSubmit: autoSubmit
+      rulePack: rulePack, difficulty: difficulty, autoNext: autoNext, autoSubmit: autoSubmit, muted: muted
     };
-    try { await window.Yiqiwan.storage.set(SAVE_KEY, progress); }
+    try { await sdk.storage.set(SAVE_KEY, progress); }
     catch (_) { els.hint.textContent = '存档暂不可用，本局仍可继续'; }
   }
 
   function migrateUnlock(saved) {
     var u = blankUnlock();
     if (!saved) return u;
-    if (saved.free || saved.euler || saved.grid) {
-      ['free', 'euler', 'grid'].forEach(function (r) {
+    if (saved.free || saved.euler || saved.grid || saved.stars) {
+      ['free', 'euler', 'grid', 'stars'].forEach(function (r) {
         if (saved[r]) {
           u[r].easy = Math.max(0, Number(saved[r].easy) || 0);
           u[r].normal = Math.max(0, Number(saved[r].normal) || 0);
@@ -1367,7 +1515,7 @@
 
   async function loadProgress() {
     try {
-      var saved = await window.Yiqiwan.storage.get(SAVE_KEY);
+      var saved = await sdk.storage.get(SAVE_KEY);
       if (!saved || typeof saved !== 'object') return;
       progress.unlocked = migrateUnlock(saved.unlocked);
       progress.best = saved.best || {};
@@ -1377,6 +1525,7 @@
       if (saved.settings) {
         if (RULES[saved.settings.rulePack]) rulePack = saved.settings.rulePack;
         if (DIFFICULTY[saved.settings.difficulty]) difficulty = saved.settings.difficulty;
+        muted = !!saved.settings.muted;
         autoNext = !!saved.settings.autoNext;
         autoSubmit = !!saved.settings.autoSubmit;
       }
@@ -1542,9 +1691,9 @@
   async function refreshBoard() {
     els.boardMeta.textContent = ruleCfg().label + ' · ' + diffCfg().label + ' · 进度优先';
     try {
-      var me = await window.Yiqiwan.scores.me();
+      var me = await sdk.scores.me();
       if (!me.loggedIn) els.boardMeta.textContent += '（游客可看榜）';
-      var list = await window.Yiqiwan.scores.list({ boardId: currentBoardId(), verified: false, limit: 20 });
+      var list = await sdk.scores.list({ boardId: currentBoardId(), verified: false, limit: 20 });
       var items = list.items || [];
       if (items.length) {
         var self = items.filter(function (x) { return x.isMe; })[0];
@@ -1571,13 +1720,13 @@
     var score = currentLeaderScore();
     els.btnSubmit.disabled = true;
     try {
-      var me = await window.Yiqiwan.scores.me();
+      var me = await sdk.scores.me();
       if (!me.loggedIn) {
         els.hint.textContent = options.auto ? '自动提交跳过：未登录' : '请先登录再提交';
         els.btnSubmit.disabled = false;
         return;
       }
-      await window.Yiqiwan.scores.submit({ boardId: currentBoardId(), score: score });
+      await sdk.scores.submit({ boardId: currentBoardId(), score: score });
       els.hint.textContent = options.auto ? '已自动提交' : '已提交';
       await refreshBoard();
     } catch (_) {
@@ -1597,12 +1746,19 @@
       case 'btnClear': clearBoard(); break;
       case 'btnSubmit': submitScore(); break;
       case 'btnRefreshBoard': refreshBoard(); break;
-      case 'btnWinNext': goNextFromUi(); break;
+      case 'btnWinNext':
+        if(mode==='daily' && dailySeq===DAILY_PACK-1) loadCampaignLevel(unlockedForDiff());
+        else goNextFromUi();
+        break;
       case 'btnTutorial':
-        window.Yiqiwan.ui.showTutorial().catch(function () {
+        sdk.ui.showTutorial().catch(function () {
           els.hint.textContent = ruleCfg().hint;
         });
         break;
+      case 'btnMute':
+        if (platformMuted) { els.hint.textContent = '平台已静音'; break; }
+        muted = !muted; syncSettingsUi(); persistProgress(); break;
+      case 'btnRuleStars': setRulePack('stars'); break;
       case 'btnRuleFree': setRulePack('free'); break;
       case 'btnRuleEuler': setRulePack('euler'); break;
       case 'btnRuleGrid': setRulePack('grid'); break;
@@ -1652,25 +1808,32 @@
   }
 
   try {
-    var context = await window.Yiqiwan.ready();
+    var context = await sdk.ready();
     document.documentElement.dataset.theme = context.theme || 'light';
     refreshThemeCache();
-    window.Yiqiwan.on('themechange', function (nextTheme) {
+    sdk.on('themechange', function (nextTheme) {
       document.documentElement.dataset.theme = nextTheme;
       refreshThemeCache();
       draw();
     });
-    window.Yiqiwan.on('pause', function () {
-      if (running && startedAt) { elapsedMs += Date.now() - startedAt; startedAt = 0; }
-      paused = true;
-    });
-    window.Yiqiwan.on('resume', function () {
-      paused = false;
-      if (running && !won) startedAt = Date.now();
-      draw();
-    });
-    if (window.Yiqiwan.ui && window.Yiqiwan.ui.onViewportChange) {
-      window.Yiqiwan.ui.onViewportChange(function () { layout(false); });
+    var platformPaused = false;
+    function syncPause() {
+      var next = platformPaused || document.hidden;
+      if (next === paused) return;
+      paused = next;
+      if (paused && running && startedAt) {
+        elapsedMs += Date.now() - startedAt;
+        startedAt = 0;
+      } else if (!paused && running && !won) {
+        startedAt = Date.now();
+        draw();
+      }
+    }
+    sdk.on('pause', function () { platformPaused = true; syncPause(); });
+    sdk.on('resume', function () { platformPaused = false; syncPause(); });
+    document.addEventListener('visibilitychange', syncPause);
+    if (sdk.ui && sdk.ui.onViewportChange) {
+      sdk.ui.onViewportChange(function () { layout(false); });
     } else {
       window.addEventListener('resize', function () { layout(false); });
     }
@@ -1678,6 +1841,10 @@
     var res = await fetch('levels.json');
     var data = await res.json();
     allLevels = data.levels || [];
+    platformMuted = context.sound === 'muted';
+    if (sdk.audio && sdk.audio.getPreference) {
+      try { platformMuted = await sdk.audio.getPreference() === 'muted'; } catch (_) {}
+    }
     await loadProgress();
     filterLevelsForDifficulty();
     bind();

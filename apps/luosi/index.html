@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>疯狂打螺丝</title>
-  <link rel="stylesheet" href="style.css?v=1.0.0">
+  <link rel="stylesheet" href="style.css?v=2.0.0">
 </head>
 <body>
   <div class="app" id="app">
     <header class="top">
       <div class="titles">
-        <h1>🔩 疯狂打螺丝</h1>
+        <h1>疯狂打螺丝</h1>
         <p id="modeSub" class="sub">复杂 · 闯关 · 第 1 关</p>
       </div>
       <div class="meters" aria-live="polite">
@@ -24,6 +24,10 @@
 
     <div class="main">
       <section class="stage" aria-label="打螺丝盘面">
+        <div class="target" aria-live="polite">
+          <span>下一盒 <b id="preview"></b></span>
+          <span>先拆金边 <b id="reward"></b></span>
+        </div>
         <div class="canvas-wrap">
           <canvas id="board" width="440" height="640" role="img" aria-label="点击未被遮挡的螺丝拧下并分类打包"></canvas>
 
@@ -45,22 +49,22 @@
         <!-- 底部4大道具栏 -->
         <div class="tool-bar">
           <button type="button" id="btnPropSlot" class="prop-btn" title="临时孔位 +1">
-            <span class="prop-ico">➕</span>
+            <svg class="prop-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16 M4 4h2M18 4h2M4 20h2M18 20h2"/></svg>
             <span class="prop-txt">加孔位</span>
             <em id="cntSlot" class="prop-cnt">2</em>
           </button>
           <button type="button" id="btnPropBox" class="prop-btn" title="解锁顶部带锁收纳盒">
-            <span class="prop-ico">📦</span>
+            <svg class="prop-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4M12 11v10M8 5l9 4"/></svg>
             <span class="prop-txt">开新盒</span>
             <em id="cntBox" class="prop-cnt">2</em>
           </button>
           <button type="button" id="btnPropHammer" class="prop-btn" title="选一块亚克力板直接砸碎">
-            <span class="prop-ico">🔨</span>
+            <svg class="prop-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4l3-2 7 7-3 3-3-3L5 21l-3-3L14 7z"/></svg>
             <span class="prop-txt">砸碎板</span>
             <em id="cntHammer" class="prop-cnt">1</em>
           </button>
           <button type="button" id="btnPropMagnet" class="prop-btn" title="磁吸补齐首个收纳盒">
-            <span class="prop-ico">🧲</span>
+            <svg class="prop-ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4z M4 8h5M15 8h5"/></svg>
             <span class="prop-txt">磁吸</span>
             <em id="cntMagnet" class="prop-cnt">1</em>
           </button>
@@ -70,7 +74,7 @@
 
       <aside class="side" aria-label="模式与排行榜">
         <div class="panel">
-          <h2>模式</h2>
+          <h2>挑战模式</h2>
           <div class="mode-row" role="group" aria-label="选择模式">
             <button type="button" id="btnCampaign" class="chip active">无限闯关</button>
             <button type="button" id="btnDaily" class="chip">每日同种</button>
@@ -83,6 +87,10 @@
           <p class="muted tight" id="modeDesc">复杂：标准叠板与道具；可切简单或地狱。</p>
         </div>
 
+        <div class="panel">
+          <h2>拆板顺序</h2>
+          <p class="muted">完整卸下金边顶板可连续加分。提前卸下其他板、砸碎任意板会中断连拆。螺丝若无对应盒子，会先存入下方孔位。</p>
+        </div>
         <div class="panel">
           <h2>操作</h2>
           <div class="actions">
@@ -106,6 +114,6 @@
     </div>
   </div>
   <script defer src="/sdk/v1/yiqiwan.js?v=1.13.0"></script>
-  <script defer src="app.js?v=1.0.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
 </body>
 </html>

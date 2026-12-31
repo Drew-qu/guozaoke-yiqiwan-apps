@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>摸鱼办公室</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="top">
+      <div class="brand">
+        <p class="eyebrow">WORKDAY   /   09—18</p>
+        <h1>摸鱼办公室</h1>
+      </div>
+      <div class="meters" aria-live="polite">
+        <span id="meterDay" class="pill">第 1 天 · 上午</span>
+        <span id="meterActs" class="pill soft">精力 5/5</span>
+        <span id="meterCombo" class="pill combo hidden">连击 ×1</span>
+        <button type="button" id="btnSound" class="meter-btn" aria-pressed="true" title="音效开关">音效</button>
+        <button type="button" id="btnMenu" class="meter-btn menu-btn" aria-expanded="false" title="菜单">菜单</button>
+      </div>
+    </header>
+
+    <div class="main">
+      <section class="stage" aria-label="办公室场景">
+        <div class="scene-hud">
+          <div class="stat-card" title="绩效">
+            <span>绩效</span>
+            <strong id="statPerf">56</strong>
+            <i id="barPerf"></i>
+          </div>
+          <div class="stat-card" title="心态">
+            <span>心态</span>
+            <strong id="statMood">68</strong>
+            <i id="barMood"></i>
+          </div>
+          <div class="stat-card" title="钱包">
+            <span>钱包</span>
+            <strong id="statCash">1280</strong>
+            <i id="barCash"></i>
+          </div>
+        </div>
+        <div class="radar"><strong>老板雷达</strong><div class="radar-track"><i id="barSuspect"></i></div><span id="forecast"></span></div>
+        <div class="scene" id="scene">
+          <canvas id="board" width="840" height="470" role="img" aria-label="工位场景，摸鱼时屏幕会切换帖子"></canvas>
+          <div id="floatLayer" class="float-layer" aria-hidden="true"></div>
+          <p id="titleBadge" class="title-badge hidden" aria-live="polite"></p>
+
+          <div id="bossAlert" class="boss-alert hidden" role="alertdialog" aria-modal="true" aria-labelledby="bossTitle">
+            <p class="boss-kicker">脚步声靠近</p>
+            <h2 id="bossTitle">老板巡视！</h2>
+            <p>立刻切回工作页，装成很忙的样子。</p>
+            <div class="boss-meter"><i id="bossTimer"></i></div>
+            <button type="button" id="btnBossHide" class="primary boss-btn">切屏装忙</button>
+          </div>
+        </div>
+
+        <section id="shift" class="shift hidden">
+          <div class="pot"><span id="pot"></span><span id="pages"></span></div>
+          <div class="next"><button type="button" id="btnScroll" class="primary">再刷一帖</button><button type="button" id="btnBank">收手落袋</button></div>
+        </section>
+        <div class="feed-row">
+          <div class="feed" aria-live="polite">
+            <p class="feed-label">摸鱼时间线</p>
+            <ul id="feedList" class="feed-list"></ul>
+          </div>
+          <div class="action-dock" role="group" aria-label="今日行动">
+            <button type="button" class="act-btn hot" data-act="fish">
+              <strong>摸鱼刷帖</strong>
+              <span>刷热帖攒红包，随时收手</span>
+            </button>
+            <button type="button" class="act-btn" data-act="work">
+              <strong>正经干活</strong>
+              <span>绩效 +10　雷达 −22</span>
+            </button>
+            <button type="button" class="act-btn" data-act="coffee">
+              <strong>续杯咖啡</strong>
+              <span>心态 +10　钱包 −18</span>
+            </button>
+            <button type="button" class="act-btn" data-act="chat">
+              <strong>茶水间闲聊</strong>
+              <span>心态 +6　多发插曲</span>
+            </button>
+            <button type="button" class="act-btn" data-act="overtime">
+              <strong>轻微加班</strong>
+              <span>钱包 +85　心态 −14</span>
+            </button>
+          </div>
+        </div>
+
+        <p id="hint" class="hint" role="status">点「摸鱼刷帖」进入一小段刷帖局；雷达太高时老板更容易来。</p>
+
+        <div id="eventToast" class="event-toast hidden" aria-live="assertive">
+          <p id="eventKicker" class="event-kicker">职场插曲</p>
+          <h2 id="eventTitle">标题</h2>
+          <p id="eventBody">内容</p>
+          <button type="button" id="btnEventOk" class="primary">继续</button>
+        </div>
+
+        <div id="modalOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+          <div class="modal-card">
+            <p id="modalKicker" class="modal-kicker">本周收工</p>
+            <h2 id="modalTitle">摆烂下班</h2>
+            <p id="modalSummary" class="modal-summary"></p>
+            <div class="modal-actions">
+              <button type="button" id="btnModalPrimary" class="primary">再开一局</button>
+              <button type="button" id="btnModalSubmit">提交成绩</button>
+              <button type="button" id="btnModalRetry">重开</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div id="sideBackdrop" class="side-backdrop" hidden></div>
+      <aside class="side" id="sidePanel" aria-label="模式与排行榜">
+        <button type="button" class="menu-btn" id="btnClose">返回工位</button>
+        <div class="panel">
+          <h2>模式</h2>
+          <div class="mode-row" role="group" aria-label="选择模式">
+            <button type="button" id="btnFree" class="chip active">自由摸鱼</button>
+            <button type="button" id="btnDaily" class="chip">每日同种</button>
+          </div>
+          <p class="muted tight" id="modeDesc">摸鱼会抬高老板雷达；被抓到就肉疼。</p>
+        </div>
+
+        <div class="panel">
+          <h2>今日日志</h2>
+          <ol id="logList" class="log-list" aria-live="polite"></ol>
+        </div>
+
+        <div class="panel">
+          <h2>称号墙</h2>
+          <div id="titleWall" class="title-wall"></div>
+        </div>
+
+        <div class="panel">
+          <h2>操作</h2>
+          <div class="actions">
+            <button type="button" id="btnRestart">重开一局</button>
+            <button type="button" id="btnTutorial">玩法说明</button>
+            <button type="button" id="btnSubmit" disabled>提交成绩</button>
+            <button type="button" id="btnAutoSubmit" class="chip" aria-pressed="false">自动提交</button>
+          </div>
+        </div>
+
+        <div class="panel board-panel">
+          <div class="board-head">
+            <h2>排行榜</h2>
+            <button type="button" id="btnRefreshBoard" class="linkish">刷新</button>
+          </div>
+          <p id="boardMeta" class="muted">按撑过的工作日优先</p>
+          <ol id="boardList" class="board-list"></ol>
+          <p id="boardMine" class="muted"></p>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

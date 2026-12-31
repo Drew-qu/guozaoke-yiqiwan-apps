@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>静水微缸</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <button type="button" id="btnHome" class="icon-btn" title="返回一起玩" aria-label="返回一起玩">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <div class="brand">
+        <h1>静水微缸 <span class="brand-sub">Stillwater</span></h1>
+        <p id="topSub" class="sub-info">Lv1 桌面方缸 · 清澈舒适</p>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="btnLight" class="pill-btn">☀️ 晨光灯</button>
+        <button type="button" id="btnSound" class="icon-btn" aria-pressed="true" title="音效" aria-label="音效">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+        </button>
+        <button type="button" id="btnHelp" class="icon-btn" title="玩法说明" aria-label="玩法说明">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2-2.5 3.8M12 17h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="hud-strip" aria-label="鱼缸环境指标">
+      <div class="hud-card pearls">
+        <span>珍珠</span>
+        <strong id="hudPearls">🐚 180</strong>
+        <small id="hudIncome">+4/10s 自动收益</small>
+      </div>
+      <div class="hud-card beauty">
+        <span>生态颜值分</span>
+        <strong id="hudBeauty">120</strong>
+        <small id="hudTankCap">鱼群 2/5</small>
+      </div>
+      <div class="hud-card water">
+        <span>水质 / 溶氧</span>
+        <strong id="hudWater">94% · 氧88%</strong>
+        <small id="hudWaterStatus">清澈透亮</small>
+      </div>
+      <div class="hud-card temp">
+        <span>缸内水温</span>
+        <strong id="hudTemp">24°C</strong>
+        <div class="temp-btns">
+          <button type="button" id="btnTempDown" class="mini-temp" title="降温">－</button>
+          <button type="button" id="btnTempUp" class="mini-temp" title="升温">＋</button>
+        </div>
+      </div>
+    </section>
+
+    <main class="main-grid">
+      <section class="tank-col">
+        <div class="tank-stage">
+          <canvas id="tankCanvas" width="840" height="440" role="img" aria-label="静水微缸实时水景，点击水面可撒鱼食或逗鱼"></canvas>
+          <div class="tank-overlay-top">
+            <span id="ecoTipPill" class="tank-pill">轻点水面投喂</span>
+            <span id="variantCountPill" class="tank-pill gold">异色 0</span>
+          </div>
+          <div id="floatLayer" class="float-layer" aria-hidden="true"></div>
+        </div>
+
+        <!-- Care Dock -->
+        <div class="care-dock">
+          <button type="button" id="btnFeed" class="primary act-pill">投喂</button>
+          <button type="button" id="btnClean" class="secondary act-pill">换水 ⅓</button>
+          <button type="button" id="btnBreed" class="act-pill">繁育</button>
+          <button type="button" id="btnUpgradeFilter" class="act-pill">⚙️ 滤水 Lv1 (¥120)</button>
+        </div>
+
+        <section class="nursery">
+          <div class="panel-head"><h3>育苗室</h3><span id="broodRate"></span></div>
+          <div id="broodText" aria-live="polite"></div>
+          <progress id="broodProgress" max="30" value="0" class="hidden"></progress>
+        </section>
+
+        <!-- Tabs: Fish Roster / Fish Shop / Scape Decor -->
+        <div class="panel work-panel">
+          <div class="tab-bar" role="tablist">
+            <button type="button" data-tab="roster" class="tab-btn active">鱼群 (<span id="tabFishCnt">2</span>)</button>
+            <button type="button" data-tab="shop" class="tab-btn">鱼市</button>
+            <button type="button" data-tab="decor" class="tab-btn">造景</button>
+            <button type="button" data-tab="tanks" class="tab-btn">扩缸</button>
+          </div>
+          <section id="zones" class="hidden">
+            <div class="panel-head"><h3>选择摆放位置</h3><span id="placementCount"></span></div>
+            <div class="areas">
+              <button data-zone="0">左岸浅滩<small>加强净水</small></button>
+              <button data-zone="1">中央光带<small>增加溶氧</small></button>
+              <button data-zone="2">右岸育床<small>提高异色率</small></button>
+            </div>
+            <p id="zoneTip"></p>
+          </section>
+          <div id="tabBody" class="tab-body"></div>
+        </div>
+      </section>
+
+      <aside class="side-col">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>水族收集图鉴</h3>
+            <span id="dexCount" class="muted-inline">2/12 种</span>
+          </div>
+          <div id="dexGrid" class="dex-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>生态观察日志</h3>
+          </div>
+          <ul id="logList" class="log-list" aria-live="polite"></ul>
+        </div>
+
+        <div class="panel board-panel">
+          <div class="panel-head">
+            <h3>微缸颜值排行榜</h3>
+            <div class="head-actions">
+              <button type="button" id="btnSubmitScore" class="text-btn">提交颜值</button>
+              <button type="button" id="btnRefreshBoard" class="text-btn">刷新</button>
+            </div>
+          </div>
+          <p id="boardMeta" class="hint-line">比拼生态健康、稀有鱼种与造景美学</p>
+          <ol id="boardList" class="board-list"></ol>
+          <p id="boardMine" class="hint-line"></p>
+        </div>
+      </aside>
+    </main>
+
+    <div id="infoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <div class="modal-card">
+        <p id="imKicker" class="kicker">养鱼指南</p>
+        <h2 id="imTitle">静水微缸</h2>
+        <div id="imBody" class="im-body"></div>
+        <div class="modal-actions">
+          <button type="button" id="btnImOk" class="primary">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="reef.js?v=2.0.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>

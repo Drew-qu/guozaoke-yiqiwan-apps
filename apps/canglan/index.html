@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>沧澜突围</title>
-  <link rel="stylesheet" href="style.css?v=1.0.4">
+  <link rel="stylesheet" href="style.css?v=2.0.0">
 </head>
 <body>
   <div class="app" id="app">
     <header class="top">
       <div class="titles">
+        <svg viewBox="0 0 48 44" width="46" height="42" aria-hidden="true"><path fill="#69edff" d="m24 0 6 18 16 12-16-4-3 8 5 7-8-3-8 3 5-7-3-8-16 4 16-12z"/><path fill="#f5c65d" d="m2 12 12 7-5 3zm44 0-12 7 5 3z"/></svg>
         <h1>沧澜突围</h1>
         <p id="modeSub" class="sub">虚构碧潮航道 · 街机空海</p>
       </div>
@@ -27,6 +28,10 @@
       <section class="stage" aria-label="三维航道">
         <div class="canvas-wrap" id="view">
           <canvas id="board" aria-label="折影在碧潮航道上空飞行，空袭与海攻分别瞄准空中和海面"></canvas>
+          <div class="flight-hud hidden" id="flightHud">
+            <div class="charge"><b id="meterCharge">擦弹 0 / 3</b><i id="barCharge"></i></div>
+            <div class="warning hidden" id="warning" role="status">来袭</div>
+          </div>
           <div id="vignette" class="vignette"></div>
           <div id="banner" class="banner hidden" role="status"></div>
           <div id="bossHud" class="boss-hud hidden" aria-label="潮垒部件"></div>
@@ -39,15 +44,10 @@
           </div>
 
           <div id="startOverlay" class="overlay start-overlay" role="dialog" aria-modal="true" aria-labelledby="startTitle">
-            <div class="modal-card">
-              <p class="modal-kicker">虚构航道 · 不是现实模拟</p>
+            <div class="sortie">
+              <p class="call-sign">AZURE TIDE &nbsp; / &nbsp; 01</p>
               <h2 id="startTitle">折影，出航</h2>
-              <p class="modal-copy">驾驶鸭翼双垂尾试验机，穿过三波街机编队，拆掉潮垒航母上的炮位、舰岛、弹射器和核心舱。</p>
-              <ul class="modal-list">
-                <li>移动对准目标。空袭只打飞机，海攻只炸海面。</li>
-                <li>飞得更高，海攻落得更远。金色环就是落点。</li>
-                <li>Shift 或「隐身」放出诱饵，短时间免伤。</li>
-              </ul>
+              <p class="sortie-copy">穿过三波编队，迎战潮垒。<br>贴近来袭的红色光迹，擦弹三次激活潮涌。</p>
               <div class="over-actions">
                 <button type="button" id="btnStart" class="primary">开始突围</button>
                 <button type="button" id="btnStartHelp">玩法说明</button>
@@ -63,6 +63,7 @@
                 <li>键盘：WASD 或方向键移动，J / 空格空袭，K 海攻，Shift 隐身，P 暂停。</li>
                 <li>触控：按住画面拖动移动，右侧三个按钮开火和隐身。</li>
                 <li>掠影、雷鸦在空中，要用空袭。潮哨和潮垒部件贴着海面，要用海攻。</li>
+                <li>红色尾迹标记来袭方向。贴近掠过，每次 +30 分；累计三次触发 5 秒潮涌，空袭和海攻射速翻倍。隐身、无敌或潮涌中无法充能。</li>
                 <li>潮垒分三阶段：先左右舷炮，再舰岛与弹射器，最后核心舱。拆掉核心即通关。</li>
               </ul>
               <div class="over-actions single">
@@ -112,6 +113,10 @@
 
       <aside class="side" aria-label="图鉴与排行">
         <div class="panel">
+          <h2>航线简报</h2>
+          <ol class="route" id="route">
+            <li>掠影试探</li><li>雷鸦编队</li><li>潮哨混编</li><li>潮垒首领</li>
+          </ol>
           <h2>航道图鉴</h2>
           <div class="legend-grid">
             <div class="legend-item"><span>折影</span><em>鸭翼双垂尾，你的试验机</em></div>
@@ -146,6 +151,6 @@
     </div>
   </div>
   <script src="/sdk/v1/yiqiwan.js?v=1.13.0"></script>
-  <script type="module" src="app.js?v=1.0.7"></script>
+  <script type="module" src="app.js?v=2.0.0"></script>
 </body>
 </html>

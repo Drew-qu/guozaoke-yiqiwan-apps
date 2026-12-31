@@ -1,18 +1,27 @@
 {
   "schema_version": 1,
   "name": "沧澜突围",
-  "version": "1.0.4",
+  "version": "2.0.0",
   "entry": "index.html",
   "description": "驾驶鸭翼双垂尾「折影」，在虚构碧潮航道街机突围。空袭打飞行编队，海攻炸护航舰与潮垒航母部件。",
   "category": "games",
-  "tags": ["街机", "三维", "射击", "休闲"],
+  "tags": [
+    "街机",
+    "三维",
+    "射击",
+    "休闲"
+  ],
   "mobile": true,
   "sound": true,
-  "permissions": ["storage.local", "scores.public", "audio"],
+  "permissions": [
+    "storage.local",
+    "scores.public",
+    "audio"
+  ],
   "tutorial": [
     {
-      "title": "折影出航",
-      "content": "这是虚构碧潮航道上的街机飞行，不是现实作战模拟。你驾驶鸭翼、双垂尾的试验机「折影」。"
+      "title": "擦弹与潮涌",
+      "content": "驾驶折影穿越碧潮航道。贴近红色尾迹安全掠过，每次加 30 分。累计三次激活 5 秒潮涌，空袭与海攻射速翻倍。隐身、无敌和潮涌期间无法充能。"
     },
     {
       "title": "空袭与海攻",
@@ -27,5 +36,5 @@
       "content": "三波编队之后是航母首领。先拆左右舷炮，再拆舰岛和弹射器，最后打核心舱。核心舱归零即通关，受损则可以重开。"
     }
   ],
-  "changelog": "1.0.4：翼型/机身加密、PBR+ACES；舱盖与舰体细化；去掉刺出蒙皮的假缝线。"
+  "changelog": "2.0.0：新增擦弹充能、潮涌加速与红色尾迹预警，重绘海面、岛屿、云层和飞行仪表，调整竖屏追随相机。"
 }

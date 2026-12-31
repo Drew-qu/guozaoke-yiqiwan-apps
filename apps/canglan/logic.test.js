@@ -250,6 +250,32 @@ function clampAxis(delta, dead) {
   assert(game.stats.parts === 5, 'all carrier components should break');
 }
 
+{
+  const game = startGame(createGame({ script: [] }), 7);
+  function pass(x) {
+    game.shots.push({team: 'enemy', mode: 'air', kind: 'bolt', x, y: game.player.y, z: 6,
+      vx: 0, vy: 0, vz: -24, r: 0.72, dmg: 5, life: 1});
+    for (let i = 0; i < 35; i++) step(game, {}, 1 / 60);
+  }
+  pass(6);
+  pass(0);
+  assert(game.hp === 95 && !game.charge, 'far misses and damage must not charge');
+  game.invuln = 0;
+  game.stealthT = 1;
+  pass(3);
+  assert(!game.charge, 'stealth cannot farm grazes');
+  game.stealthT = 0;
+  pass(3);
+  assert(game.charge === 1, 'a close pass charges exactly once');
+  pass(-3);
+  pass(4);
+  assert(game.stats.grazes === 3 && game.score === 90 && game.surge > 0, 'third graze starts surge');
+  step(game, {air: true, sea: true}, 1 / 60);
+  assert(game.airCd === TUNE.airCd / 2 && game.seaCd === TUNE.seaCd / 2, 'surge boosts both modes');
+  for (let i = 0; i < 310; i++) step(game, {}, 1 / 60);
+  assert(!game.surge && !game.charge, 'surge ends after five seconds');
+}
+
 if (failed) {
   console.error(failed + ' assertion(s) failed');
   process.exit(1);

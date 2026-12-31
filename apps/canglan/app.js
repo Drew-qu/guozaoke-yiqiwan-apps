@@ -1,5 +1,5 @@
-import { createView } from './gfx.js?v=1.0.6';
-import * as Logic from './logic.js';
+import { createView } from './gfx.js?v=2.0.0';
+import * as Logic from './logic.js?v=2.0.0';
 
 const BOARD_ID = 'canglan-sortie-v1';
 const SAVE_KEY = 'canglan.progress.v1';
@@ -8,6 +8,12 @@ const TEST_MODE = /(?:\?|&)test=1(?:&|$)/.test(location.search);
 
 const canvas = document.getElementById('board');
 const els = {
+  flightHud: document.getElementById('flightHud'),
+  dock: document.getElementById('touchDock'),
+  charge: document.getElementById('meterCharge'),
+  bar: document.getElementById('barCharge'),
+  warning: document.getElementById('warning'),
+  route: document.getElementById('route'),
   modeSub: document.getElementById('modeSub'),
   hpPill: document.getElementById('hpPill'),
   hpFill: document.getElementById('hpFill'),
@@ -100,6 +106,7 @@ const progress = { best: 0, settings: {} };
 let view = null;
 try {
   view = createView(canvas);
+  if (window.ResizeObserver) new ResizeObserver(view.resize).observe(canvas);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   view.setReduced(reduce.matches);
   reduce.addEventListener?.('change', () => view.setReduced(reduce.matches));
@@ -234,6 +241,7 @@ function watchSfx() {
     fx._heard = true;
     if (fx.kind === 'boom' || fx.kind === 'splash') sfxBoom(fx.power);
     else if (fx.kind === 'muzzle-air' && now - lastAirSfx > 80) { lastAirSfx = now; sfxAir(); }
+    else if (fx.kind === 'graze') tone(660, 0.2, 'triangle', .08, fx.power > 1 ? 1680 : 1080);
     else if (fx.kind === 'muzzle-sea') sfxSea();
     else if (fx.kind === 'ping' && fx.power > 0.7) sfxStealth();
   }
@@ -254,11 +262,11 @@ async function applyPlatformSoundPref(context) {
 
 function updateSoundButton() {
   if (platformMuted) {
-    els.btnSound.textContent = '🔇 平台静音';
+    els.btnSound.textContent = '静音';
     els.btnSound.setAttribute('aria-pressed', 'false');
     els.btnSound.title = '本次为静音进入；需重新打开应用并选择「开启声音」';
   } else {
-    els.btnSound.textContent = soundOn ? '🔊 音效' : '🔇 静音';
+    els.btnSound.textContent = soundOn ? '音效开' : '音效关';
     els.btnSound.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
     els.btnSound.title = '音效开关';
   }
@@ -411,6 +419,7 @@ function toggleUserPause() {
 }
 
 function beginRun() {
+  if (!view) return;
   Logic.startGame(game);
   locks.user = false;
   locks.help = false;
@@ -430,7 +439,7 @@ function showEnd() {
   const win = game.phase === 'win';
   els.endKicker.textContent = win ? '航道贯通' : '折影受损';
   els.endTitle.textContent = win ? '潮垒核心舱沉寂' : '本局结束';
-  els.endSummary.textContent = '得分 ' + sum.score + ' · 用时 ' + sum.time + ' 秒 · 击落 ' + sum.kills + ' · 拆解 ' + sum.parts + ' 个部件';
+  els.endSummary.textContent = '得分 ' + sum.score + ' · 用时 ' + sum.time + ' 秒 · 击落 ' + sum.kills + ' · 拆解 ' + sum.parts + ' 个部件 · 擦弹 ' + sum.grazes + ' 次';
   els.endOverlay.classList.remove('hidden');
   els.btnSubmit.disabled = false;
   saveLocalBest();
@@ -476,7 +485,26 @@ function renderHud() {
   els.hpPill.classList.toggle('low', hp <= 35);
   els.meterScore.textContent = '得分 ' + (game.score | 0);
   const wave = game.boss ? 4 : game.wave;
-  els.meterWave.textContent = '波次 ' + wave + ' / 4 ' + (game.waveName || '');
+  els.meterWave.textContent = '波次 ' + wave + ' / 4';
+  Array.from(els.route.children).forEach((el,i) => {
+    el.classList.toggle('current',wave===i+1);
+    el.classList.toggle('done',wave>i+1);
+  });
+  const active = game.phase === 'play';
+  els.dock.classList.toggle('hidden', !active);
+  els.flightHud.classList.toggle('hidden', !active);
+  els.btnPause.disabled = !active && game.phase !== 'pause';
+  els.btnPause.textContent = game.phase === 'pause' ? '继续' : '暂停';
+  if (active) {
+    const fraction=game.surge > 0 ? game.surge / Logic.TUNE.surgeTime : game.charge / Logic.TUNE.grazeGoal;
+    els.bar.style.width = (100*fraction)+'%';
+    els.flightHud.classList.toggle('surging', game.surge > 0);
+    els.charge.textContent = game.surge > 0 ? '潮涌 ×2  ' + game.surge.toFixed(1)+'s' : '擦弹  '+game.charge+' / '+Logic.TUNE.grazeGoal;
+    const incoming=game.shots.find(s=>s.team==='enemy' && s.z>0 && s.z<24 && s.vz<0 &&
+      Math.hypot(s.x-game.player.x-s.z*s.vx/s.vz,s.y-game.player.y-s.z*s.vy/s.vz)<5);
+    els.warning.classList.toggle('hidden',!incoming);
+    if (incoming) els.warning.textContent=(incoming.x-game.player.x>1?'◀ 左侧':incoming.x-game.player.x< -1?'右侧 ▶':'正前方') + ' 来袭';
+  }
   if (game.stealthT > 0) els.meterStealth.textContent = '隐身 ' + game.stealthT.toFixed(1) + 's';
   else if (game.stealthCd > 0) els.meterStealth.textContent = '隐身 ' + game.stealthCd.toFixed(1) + 's';
   else els.meterStealth.textContent = '隐身 就绪';
@@ -487,7 +515,7 @@ function renderHud() {
   els.btnSea.style.setProperty('--cool', seaCool.toFixed(3));
   els.btnStealth.style.setProperty('--cool', stealthCool.toFixed(3));
   els.btnStealth.textContent = game.stealthT > 0 ? '隐身中' : '隐身';
-  if (game.bannerT > 0 && game.banner) {
+  if (game.bannerT > 0 && game.banner && active) {
     els.banner.textContent = game.banner;
     els.banner.classList.remove('hidden');
   } else els.banner.classList.add('hidden');
@@ -660,6 +688,11 @@ if (TEST_MODE) {
   };
 }
 
+window.addEventListener('blur', () => {
+  keys.clear();
+  held.air = held.sea = false;
+  endStick();
+});
 document.addEventListener('visibilitychange', () => {
   locks.hidden = document.hidden;
   if (document.hidden) stopAudioNow();
@@ -696,7 +729,10 @@ async function boot() {
     await loadProgress();
     if (platformMuted) soundOn = false;
     updateSoundButton();
-    if (view) view.resize();
+    if (view) {
+      view.resize();
+      if (matchMedia('(pointer: coarse)').matches) els.hint.textContent='拖动画面移动 · 长按空袭或海攻 · 擦弹三次激活潮涌';
+    }
     refreshBoard();
     clearInterval(pollTimer);
     pollTimer = setInterval(refreshBoard, POLL_MS);

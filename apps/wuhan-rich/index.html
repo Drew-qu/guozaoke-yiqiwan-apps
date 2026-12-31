@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>江城大富翁</title>
+  <link rel="stylesheet" href="style.css?v=2.0.0">
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <button type="button" id="btnHome" class="icon-btn" title="返回一起玩" aria-label="返回一起玩">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <div class="brand">
+        <h1>江城大富翁</h1>
+        <p id="roundInfo" class="sub-info">第 1/20 轮 · 樱花晴</p>
+      </div>
+      <div class="top-actions">
+        <button type="button" id="btnNewGame" class="pill-btn">选局</button>
+        <button type="button" id="btnBoardRank" class="pill-btn">榜单</button>
+        <button type="button" id="btnSound" class="icon-btn" aria-pressed="true" title="音效" aria-label="音效">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>
+        </button>
+        <button type="button" id="btnHelp" class="icon-btn" title="玩法说明" aria-label="玩法说明">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.8-2.5 2-2.5 3.8M12 17h.01"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="players-bar" id="playersBar" aria-label="玩家状态"></section>
+
+    <main class="stage">
+      <div class="board-wrap">
+        <div class="board" id="board" role="region" aria-label="武汉三镇大富翁棋盘">
+          <!-- Scenic Yangtze & Han River backdrop inside center -->
+          <div class="arena" id="arena">
+            <svg class="river-bg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <linearGradient id="mist" x2="0%" y2="100%">
+                  <stop stop-color="#61bccc"/><stop offset=".36" stop-color="#ffdf9e"/><stop offset="1" stop-color="#ff9d68"/>
+                </linearGradient>
+                <linearGradient id="water" x2="0%" y2="100%">
+                  <stop stop-color="#6cb5b7"/><stop offset="1" stop-color="#154e65"/>
+                </linearGradient>
+                <pattern id="windows" width="7" height="11" patternUnits="userSpaceOnUse">
+                  <rect width="5" height="6" x="1" y="1" fill="#f3c887"/>
+                </pattern>
+                <pattern id="lights" width="30" height="28" patternUnits="userSpaceOnUse" patternTransform="skewX(-18)">
+                  <rect width="14" height="2" y="4" fill="#fff8be"/><rect width="7" height="2" x="12" y="13" fill="#fff8be"/>
+                  <rect y="22" width="20" height="1" x="5" fill="#fff8be"/>
+                </pattern>
+                <g id="tower">
+                  <path d="M0 0l25 -8v120l-25 4z" fill="#2f6072"/>
+                  <path d="M25 -8l12 7v117l-12 -4z" fill="#204662"/>
+                  <path d="M2 4l20 -7v112l-20 3z" fill="url(#windows)" opacity=".7"/>
+                  <path d="M0 0l25 -8l12 7l-22 6z" fill="#ffe5b9"/>
+                </g>
+                <g id="pagoda">
+                  <path d="M-32 0h64v24h-64z" fill="#a34128"/>
+                  <path d="M-25 0h50v12h-50z" fill="url(#windows)"/>
+                  <path d="M-50 14h100v4h-100z" fill="#763226"/>
+                  <path d="M-39 16v-6m8 6v-6m8 6v-6m8 6v-6m8 6v-6m8 6v-6m8 6v-6m8 6v-6m8 6v-6m8 6v-6" stroke="#6d4030" stroke-width="3"/>
+                  <path d="M-54 -5q29 5 40 -19h28q12 24 40 19l-11 10h-86z" fill="#784125"/>
+                  <path d="M-54 -5q29 1 40 -23h28q12 24 40 23q-54 12 -108 0" fill="#ec882c"/>
+                  <path d="M-54 -5q29 1 40 -23h28q12 24 40 23M-42 3h84" fill="none" stroke="#fff2a8" stroke-width="2"/>
+                </g>
+                <g id="bridgeSection" stroke="#9c3d2d" stroke-width="3" fill="none">
+                  <path d="M0 0h60M0 -13h60M0 0l10 -13l10 13l10 -13l10 13l10 -13l10 13"/>
+                  <path d="M0 -16h60" stroke="#ffe6a7" stroke-width="2"/>
+                  <path d="M0 2h60" stroke="#5c312b"/>
+                </g>
+              </defs>
+              <rect width="400" height="400" fill="url(#mist)"/>
+              <circle cx="302" cy="100" r="62" fill="#ffeed185"/>
+              <circle cx="302" cy="100" r="47" fill="#fff0ae"/>
+              <g fill="#fff4db" opacity=".69">
+                <path d="M5 78q70-9 79-22q29 0 25 14l80 10zM236 125l99-10l19-7l80 17z"/>
+                <path d="M-15 123l61-11q38-11 56 5l67 8zM180 68l90-12l66 12z"/>
+              </g>
+              <path d="M0 177q58-53 139-9q66-31 132-20q90 17 143-34v166H-20z" fill="#829b9b"/>
+              <path d="M0 173l55-11l24 18l59 10l76-11l62-12l62 22l64-21v98H0z" fill="#52858c"/>
+              <g id="cityBlocks"></g>
+              <use href="#tower" x="-5" y="160"/><use href="#tower" x="73" y="148"/>
+              <use href="#tower" x="46" y="117"/><use href="#tower" x="13" y="192"/>
+              <path d="M71 113v-32M97 147v-18" stroke="#305268" stroke-width="2"/>
+              <path d="M242 248q25-27 44-21q26-40 90-18l32-25v96H242Z" fill="#24685b"/>
+              <g transform="translate(334,135)">
+                <rect x="-3" y="-56" width="6" height="43" fill="#b35423"/>
+                <path d="M0-68l6 14h-12z" fill="#ffd04e"/>
+                <use href="#pagoda" transform="scale(.59)"/>
+                <use href="#pagoda" transform="translate(0,18) scale(.69)"/>
+                <use href="#pagoda" transform="translate(0,39) scale(.77)"/>
+                <use href="#pagoda" transform="translate(0,63) scale(.9)"/>
+                <use href="#pagoda" transform="translate(0,89)"/>
+              </g>
+              <path d="M0 230q47-12 90 5t105 17l62-3q88 12 170-39v80H-25z" fill="#225856"/>
+              <path d="M0 242l128 6l188 7l84-12v157H0z" fill="url(#water)"/>
+              <path d="M300 252l-34 151h116l-48-148z" fill="url(#lights)" opacity=".82"/>
+              <path d="M22 249l-23 120h112l-48-120z" fill="url(#lights)" opacity=".35"/>
+              <g id="ripples"></g>
+              <g transform="translate(-8 272) rotate(4)">
+                <path d="M45 0v29h16V0m103 0v29h16V0m106 0v29h16V0" fill="#244953"/>
+                <use href="#bridgeSection"/><use href="#bridgeSection" x="60"/><use href="#bridgeSection" x="120"/>
+                <use href="#bridgeSection" x="180"/><use href="#bridgeSection" x="240"/>
+                <use href="#bridgeSection" x="300"/><use href="#bridgeSection" x="360"/>
+              </g>
+              <g class="ferry">
+                <path d="M35 334h80l-10 9H44z" fill="#f4ebe0"/>
+                <path d="M45 340h64l-5 4H48z" fill="#e46432"/>
+                <path d="M52 334v-14h39v14m-26-14v-6h13v6" fill="#ffdb95"/>
+                <path d="M54 329h36M72 314v-10" stroke="#193d4d" stroke-width="4" stroke-dasharray="4 3"/>
+                <path d="M33 347h82m-104 4h62" stroke="#fff6c5" opacity=".8" stroke-width="2"/>
+              </g>
+              <path d="M-20 386q59-8 72-22l75 14l58 23h-210M252 400l46-28l71-7l43-21v83z" fill="#123b43"/>
+            </svg>
+            <div class="arena-top-wrap">
+              <div class="arena-top">
+                <span id="weatherBadge" class="weather-badge">樱花晴 · 正常</span>
+                <span id="turnBadge" class="turn-badge">轮到你</span>
+              </div>
+              <div id="cityEventBar" class="city-event-bar hidden"></div>
+            </div>
+
+            <div id="arenaBody" class="arena-body">
+              <div class="dice-zone" id="diceZone">
+                <button type="button" id="btnDice" class="dice-btn" aria-label="掷骰子">
+                  <span class="die" id="dieFace" data-v="6"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                  <span class="die hidden" id="dieFace2" data-v="6"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                </button>
+                <button type="button" id="btnRoll" class="primary roll-cta">掷骰子</button>
+                <button type="button" id="btnBail" class="secondary hidden">¥500 地铁脱困</button>
+              </div>
+
+              <div id="gameOverZone" class="gameover-zone hidden">
+                <p class="dec-tag">终局结算</p>
+                <h2 id="goTitle">本局结束</h2>
+                <p id="goSub" class="dec-desc"></p>
+                <div class="dec-btns">
+                  <button type="button" id="btnPlayAgain" class="primary">再来一局</button>
+                  <button type="button" id="btnShowResult">查看排行</button>
+                </div>
+              </div>
+
+
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <aside class="side-panel" id="sidePanel">
+        <section class="panel hand-panel">
+            <div class="cards-dock" id="cardsDock" aria-label="策略手牌"></div>
+            <p class="ticker" id="ticker" aria-live="polite">欢迎来到江城！点击「掷骰子」开启三镇淘金之旅。</p>
+        </section>
+        <div class="panel route-panel">
+          <div class="panel-head">
+            <h3>街区联营</h3>
+            <span class="panel-note">集齐同区×1.6</span>
+          </div>
+          <div id="lineStatus" class="line-status"></div>
+          <p class="route-note">掷骰前点新区替换左端，两端首购各省 8%。各有一处地产时，两区租金再加 25%。</p>
+          <div id="districtGrid" class="district-grid"></div>
+          <details id="routeGuide" class="route-guide">
+            <summary>按前进步数查看地标与报价</summary>
+            <div id="routePlaces"></div>
+          </details>
+        </div>
+        <div class="panel props-panel">
+          <div class="panel-head">
+            <h3>我的地产</h3>
+            <button type="button" id="btnManageProps" class="text-btn hidden">抵押/变卖</button>
+          </div>
+          <ul id="myPropsList" class="prop-mini-list">
+            <li class="empty">暂未购置地产，掷骰去三镇逛逛吧</li>
+          </ul>
+        </div>
+        <div class="panel log-panel">
+          <h3>江城动态</h3>
+          <ul id="logList" class="log-list"></ul>
+        </div>
+      </aside>
+    </main>
+
+    <div class="decision-layer hidden">
+              <div id="decisionCard" class="decision-card hidden" role="dialog" aria-live="polite">
+                <div id="choiceArt" aria-hidden="true"></div>
+                <p id="decTag" class="dec-tag"></p>
+                <h2 id="decTitle"></h2>
+                <p id="decDesc" class="dec-desc"></p>
+                <div id="decBtns" class="dec-btns"></div>
+              </div>
+    </div>
+    <!-- Property Inspector Modal -->
+    <div id="tileModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="tmTitle">
+      <div class="modal-card">
+        <div class="tm-head">
+          <span id="tmGroup" class="tm-group"></span>
+          <button type="button" id="btnTmClose" class="text-btn">关闭</button>
+        </div>
+        <div class="tm-title-row">
+          <div id="tmHero" class="tm-hero" aria-hidden="true"></div>
+          <div>
+            <h2 id="tmTitle">地标名</h2>
+            <p id="tmFlavor" class="modal-desc"></p>
+          </div>
+        </div>
+        <div id="tmStats" class="tm-stats"></div>
+        <div id="tmActions" class="modal-actions"></div>
+      </div>
+    </div>
+
+    <!-- Setup / New Game Modal -->
+    <div id="setupModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <div class="modal-card setup-card">
+        <p class="kicker">武汉主题大富翁</p>
+        <h2 id="setupTitle">江城大富翁</h2>
+        <p class="modal-desc">汉阳造、汉口烟火、武昌名胜、东湖光谷——谁能称霸江城？</p>
+
+        <div class="setup-group">
+          <label>地图阶级 <span id="unlockSummary" class="label-hint"></span></label>
+          <div class="seg-row" id="tierSeg">
+            <button type="button" data-tier="easy" class="seg active">简单 · 16格</button>
+            <button type="button" data-tier="medium" class="seg">中等 · 24格</button>
+            <button type="button" data-tier="hard" class="seg">复杂 · 40格</button>
+          </div>
+          <p id="tierHint" class="tier-hint">简单阶（16格 / 10处地标）：快速上手，单人模式夺冠 1 次即可解锁「中等」！</p>
+        </div>
+
+        <div class="setup-group">
+          <label>赛制模式</label>
+          <div class="seg-row" id="modeSeg">
+            <button type="button" data-mode="fast" class="seg active">快局</button>
+            <button type="button" data-mode="std" class="seg">标准局</button>
+            <button type="button" data-mode="ko" class="seg">破产决胜</button>
+          </div>
+        </div>
+
+        <div class="setup-group">
+          <label>参赛阵容</label>
+          <div class="seg-row" id="rosterSeg">
+            <button type="button" data-roster="ai2" class="seg">1人 + 1 AI</button>
+            <button type="button" data-roster="ai3" class="seg active">1人 + 2 AI</button>
+            <button type="button" data-roster="ai4" class="seg">1人 + 3 AI</button>
+            <button type="button" data-roster="p2" class="seg">双人同屏</button>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" id="btnStartMatch" class="primary">开局发车</button>
+          <button type="button" id="btnResumeMatch" class="hidden">继续上局</button>
+          <button type="button" id="btnCloseSetup" class="text-btn hidden">返回</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Leaderboard / General Info Modal -->
+    <div id="infoModal" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="imTitle">
+      <div class="modal-card">
+        <p id="imKicker" class="kicker">江城榜</p>
+        <h2 id="imTitle">单局最高资产榜</h2>
+        <div id="imBody" class="im-body"></div>
+        <div class="modal-actions">
+          <button type="button" id="btnImSubmit" class="primary hidden">提交本局成绩</button>
+          <button type="button" id="btnImOk" class="primary">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script defer src="/sdk/v1/yiqiwan.js?v=2.3.0"></script>
+  <script defer src="app.js?v=2.0.0"></script>
+</body>
+</html>
