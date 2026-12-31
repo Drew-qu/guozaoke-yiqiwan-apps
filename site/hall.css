@@ -1,0 +1,134 @@
+:root {
+  --ink: #1c2943;
+  --paper: #fffaf0;
+  --sun: #ffcf40;
+  --line: 2px solid var(--ink);
+  color: var(--ink);
+  background: var(--paper);
+  font: 16px/1.5 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box }
+body, h1, h2, p { margin: 0 }
+.wrap { width: min(1180px, 91%); margin-inline: auto }
+button, a { font: inherit; color: inherit; cursor: pointer; text-decoration: none; touch-action: manipulation }
+button { padding: 0; border: 0; background: none }
+:focus-visible { outline: 3px solid #245edb; outline-offset: 4px }
+
+header {
+  overflow: hidden;
+  background: linear-gradient(#92d7fd, #d5f5ff);
+  border-bottom: 3px solid var(--ink);
+}
+.banner {
+  position: relative;
+  height: clamp(156px, 16vw, 212px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.scene { position: absolute; height: 100%; bottom: 0; left: 50%; transform: translateX(-55%); pointer-events: none }
+.brand { position: relative; z-index: 1 }
+h1 {
+  font-size: clamp(49px, 5.8vw, 78px);
+  letter-spacing: .045em;
+  line-height: 1.18;
+  font-weight: 1000;
+  color: #fffdf4;
+  transform: skew(-7deg) rotate(-3deg);
+  paint-order: stroke fill;
+  -webkit-text-stroke: .095em var(--ink);
+  text-shadow: 0 .09em 0 var(--ink);
+}
+h1 span { color: var(--sun) }
+#total { margin-top: 17px; font-weight: 700; letter-spacing: .07em }
+#shuffle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: relative;
+  background: var(--sun);
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px var(--ink);
+  padding: 12px 20px;
+  font-size: 17px;
+  font-weight: 800;
+}
+#shuffle svg { transform: rotate(-14deg); transition: transform .28s }
+#shuffle:hover svg { transform: rotate(76deg) }
+#shuffle:active { transform: translateY(3px); box-shadow: 0 1px var(--ink) }
+nav { display: flex; gap: 8px; margin-block: 28px 23px }
+nav a { padding: 9px 21px; border-radius: 25px; font-weight: 700 }
+nav a:hover { background: #efe9dc }
+nav a[aria-current] { background: var(--ink); color: white }
+#shelf { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 26px 22px }
+.card {
+  background: #fff;
+  border: var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 3px var(--ink);
+  transition: transform .2s, box-shadow .2s;
+}
+.art { overflow: hidden; aspect-ratio: 1.55; background: #e3eef6; border-bottom: var(--line) }
+.art img { display: block; width: 100%; height: 100%; object-fit: cover; transition: scale .32s }
+.icon img { object-position: 50% 20%; transform: scale(1.12) }
+.artwork img { transform: scale(1.04) }
+.caption { position: relative; padding: 14px 15px 16px }
+h2 { font-size: 20px; line-height: 1.3; font-weight: 800 }
+.caption p { font-size: 14px; color: #53617a; margin-top: 5px }
+.caption::after {
+  content: "";
+  position: absolute;
+  top: 21px;
+  right: 18px;
+  width: 8px;
+  height: 8px;
+  border-top: var(--line);
+  border-right: var(--line);
+  transform: rotate(45deg);
+}
+@media (hover: hover) {
+  .card:hover { transform: translateY(-4px); box-shadow: 0 7px var(--ink) }
+  .card:hover img { scale: 1.045 }
+  .card:hover .caption { background-color: #fff5ca }
+}
+footer { padding: 36px 0; font-size: 13px; color: #606778; text-align: center }
+@media (max-width: 1040px) {
+  #shelf { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .scene { height: 96% }
+  #shuffle { font-size: 15px; padding: 10px 15px }
+  #total { font-size: 14px; letter-spacing: .025em }
+}
+@media (max-width: 760px) {
+  #shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 19px 14px }
+  nav { justify-content: space-between; gap: 0; margin-block: 17px }
+  nav a { padding: 10px 2.6vw; font-size: 15px }
+  .banner { flex-direction: column; align-items: flex-start; justify-content: center; gap: 15px }
+  .scene { left: 74%; height: min(100%, 35vw) }
+  #total { display: none }
+  #shuffle { padding: 8px 12px; font-size: 14px; gap: 7px; border-radius: 11px; border-width: 2px; box-shadow: 0 3px var(--ink) }
+  #shuffle svg { width: 19px; height: 19px }
+  .art { aspect-ratio: 1.46 }
+  .icon img { object-position: 50% 12%; transform: scale(1.15) }
+  .caption { padding: 10px 11px 12px }
+  .caption::after { right: 14px; top: 17px; width: 6px; height: 6px }
+  h2 { font-size: 17px }
+  .caption p { font-size: 13px; margin-top: 3px }
+}
+@media (max-width: 510px) {
+  .banner { height: 142px }
+  h1 { font-size: clamp(36px, 11vw, 47px) }
+  nav a { padding: 11px 2.3vw; font-size: 14px }
+  .card { border-radius: 13px; box-shadow: 0 2px var(--ink) }
+  h2 { font-size: clamp(14px, 4.2vw, 17px) }
+  .caption p { font-size: clamp(11px, 3.1vw, 13px) }
+  footer { font-size: 12px; padding: 28px 0; text-wrap: balance }
+}
+@media (max-width: 360px) {
+  .caption::after { display: none }
+  nav a { padding-inline: 2vw }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, #shuffle svg, .art img { transition: none }
+}

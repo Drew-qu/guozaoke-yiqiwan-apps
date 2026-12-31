@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#a5defc">
+  <title>一起玩 · 游戏馆</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/hall.css">
+  <script src="/hall.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap banner">
+      <div class="brand">
+        <h1>一起<span>玩</span></h1>
+        <p id="total"></p>
+      </div>
+      <svg class="scene" aria-hidden="true" viewBox="0 0 560 200" fill="none" stroke="#1c2943" stroke-linecap="round" stroke-linejoin="round">
+        <g fill="#fffef4" stroke="none">
+          <path d="M13 82a17 17 0 0 1 19-17 29 29 0 0 1 56-6 18 18 0 0 1 24 7 16 16 0 0 1 20 16z"/>
+          <path d="M417 61a13 13 0 0 1 16-13 17 17 0 0 1 24-9 24 24 0 0 1 46 6 15 15 0 0 1 20 16z"/>
+          <path d="M80 207a38 38 0 0 1 43-41 34 34 0 0 1 62-11 44 44 0 0 1 65 46m125 3a37 37 0 0 1 53-44 48 48 0 0 1 93 6 36 36 0 0 1 47 38"/>
+        </g>
+        <g stroke-width="3.5">
+          <path fill="#ffcd38" d="M179 35l6 16 16 6-16 6-6 16-6-16-16-6 16-6zm292 55 4 10 11 5-11 4-4 11-4-11-10-4 10-5z"/>
+          <path d="M133 108v16m-8-8h16M400 22v14m-7-7h14"/>
+          <path stroke="#fff" stroke-width="5" d="M210 121l-16-2m20-12-17-11m214 24 18-11m-13 26 13-1"/>
+        </g>
+        <g stroke-width="5">
+          <!-- 戴耳机的橘猫 -->
+          <path fill="#243251" d="M216 124C183-7 409-16 399 117l-14 3C389 0 208 12 230 120Z"/>
+          <path fill="#ffae50" d="M257 150Q218 179 229 217h159q5-42-34-66"/>
+          <path fill="#ffb452" d="M223 89q-2-32 6-58 5-14 17-6l37 25q20-5 45-1l38-25q12-6 16 7 10 30 8 63c29 86-182 93-167-5Z"/>
+          <path fill="#ff8072" stroke-width="3" d="m240 67 2-26 20 15zm112-11 18-15 4 26z"/>
+          <path fill="#ee8433" stroke="none" d="M286 52q9 34 14-2l-14 2m19-2q6 42 13 1zm19 1q4 26 12 2l-6-2z"/>
+          <path fill="#fff3ce" stroke="none" d="M249 144c15-32 39-25 49-35q9-9 19 0c11 10 36 3 48 32-26 22-87 21-116 3Z"/>
+          <path d="m268 97 13 4-13 6m78-10-13 4 13 6m-56 11q6 12 17 0 10 12 17 0"/>
+          <path d="M304 114h6l-3 3z"/>
+          <path stroke="#fa7962" stroke-width="8" d="M255 118h12m79 0h12"/>
+          <g fill="#4e78eb">
+            <rect x="204" y="79" width="30" height="61" rx="14" transform="rotate(-8 219 109)"/>
+            <rect x="380" y="79" width="30" height="61" rx="14" transform="rotate(8 395 109)"/>
+          </g>
+          <path d="m213 95 2 18m186-18-2 18" stroke="#abdfff"/>
+          <path fill="#344364" d="M270 150h75q18 0 23 19l7 30q0 13-14 13h-9l-18-14h-54l-18 14h-9q-14 0-14-13l7-30q5-19 24-19Z"/>
+          <path stroke="#fff8db" stroke-width="7" d="M278 165v20m-10-10h20"/>
+          <circle fill="#ffd54d" stroke="none" cx="331" cy="180" r="6"/>
+          <circle fill="#ff7964" stroke="none" cx="345" cy="169" r="6"/>
+          <path fill="#ffb452" d="M242 175c18-7 28 17 13 27q-15 9-29-2c-8-7-4-20 7-23Zm130 0c-18-7-28 17-13 27q15 9 29-2c8-7 4-20-7-23Z"/>
+        </g>
+      </svg>
+      <button id="shuffle" type="button">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="currentColor">
+          <rect x="3" y="3" width="18" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="8" cy="8" r="1.5"/><circle cx="16" cy="8" r="1.5"/><circle cx="12" cy="12" r="1.5"/>
+          <circle cx="8" cy="16" r="1.5"/><circle cx="16" cy="16" r="1.5"/>
+        </svg>
+        随机玩一款
+      </button>
+    </div>
+  </header>
+  <main class="wrap">
+    <nav id="filters" aria-label="应用分类"></nav>
+    <section id="shelf" aria-label="全部应用"></section>
+    <noscript>请启用浏览器的 JavaScript 后再玩。</noscript>
+  </main>
+  <footer class="wrap">进度保存在当前浏览器，换设备或清除网站数据后无法恢复。</footer>
+</body>
+</html>

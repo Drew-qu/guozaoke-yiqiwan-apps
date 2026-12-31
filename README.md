@@ -23,6 +23,20 @@
 | `apps/mossmere-town` | 后山镇物语 | 2.0.0 · 四季议事、村落营建与十年镇志 |
 | `apps/moyu-office` | 摸鱼办公室 | 2.0.0 · 复古工位、巡查预警与主动收手 |
 
+## 独立站
+
+[一起玩](https://qudulab.top/) 收录 14 款游戏和 2 款工具。首页文件放在 `site/`，每个应用的地址对应 `apps/` 下的目录名，例如 `/tank/`。在仓库根目录运行以下命令可用 Python 3 构建并预览整站。
+
+```bash
+preview=$(mktemp -d)
+python3 tools/build_site.py "$preview/public"
+python3 -m http.server 8786 --bind 127.0.0.1 --directory "$preview/public"
+```
+
+打开 [本地游戏馆](http://127.0.0.1:8786/)。构建需要一个尚不存在的输出目录。部署时仅发布该目录，将站点挂在域名根路径，保留各应用子目录。新增应用时，在 `site/hall.js` 添加入口，并在 `tools/build_site.py` 的 `EXTRA` 中列出额外的运行资源。
+
+独立站使用同一浏览器、同一域名的本地存档。构建只在发布副本中移除平台 SDK、接入返回首页的导航，并隐藏需要平台服务的联机入口。过早客的账号、排行榜、联机和云存档仍需在原平台使用。原始上传包的构建方式不变。
+
 ## 本地试玩 14 款游戏
 
 本地交付目录 `apps/_preview/` 包含[游戏馆](http://127.0.0.1:8786/_preview/)、14 个独立上传包和校验结果。macOS 上可双击其中的 `启动试玩.command`。该目录由 Git 忽略。
